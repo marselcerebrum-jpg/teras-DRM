@@ -1050,6 +1050,9 @@ async function viewLaporanTelat() {
   const pegang = {};
   (await q(sb.from("akun_pegangan").select("akun,member_id"))).forEach(a => { const m = memberById(a.member_id); if (m && m.aktif) (pegang[a.akun.trim().toUpperCase()] ||= []).push(m.nama); });
   const pj = r => r.tahap === "Skrip" ? (pegang[r.aplikasi.trim().toUpperCase()] || []) : (r.pic ? [r.pic] : []);
+  // OpenBot mengisi nama akun bila kolom EDITOR kosong: artinya editor belum ditunjuk, pekerjaan jatuh ke tim akun.
+  const timAkun = r => r.tahap === "File" && !!r.pic && r.pic.trim().toUpperCase() === r.aplikasi.trim().toUpperCase();
+  const label = r => r.tahap === "Skrip" ? "Marketing" : timAkun(r) ? "Tim akun" : "Editor";
   let tgl = S.telatTgl && tglList.includes(S.telatTgl) ? S.telatTgl : tglList[0];
   let tahap = S.telatTahap || "semua";
   const box = el("div", { class:"stack" });
@@ -1059,13 +1062,13 @@ async function viewLaporanTelat() {
     // Rencana upload sudah lewat = slot lama yang tidak bisa dikejar lagi; dipisah supaya tidak mengotori hitungan.
     const rows = sel.filter(r => r.tgl_upload >= tgl), lewat = sel.filter(r => r.tgl_upload < tgl);
     const telat = rows.filter(r => r.hari_telat > 0), hariIni = rows.filter(r => r.hari_telat === 0), tanpaPic = rows.filter(r => !pj(r).length);
-    const perPic = Object.entries(rows.reduce((o, r) => { (pj(r).length ? pj(r).map(n => (r.tahap === "Skrip" ? "Marketing · " : "Editor · ") + n) : ["Tanpa penanggung jawab"]).forEach(k => o[k] = (o[k] || 0) + 1); return o; }, {})).sort((a, b) => b[1] - a[1]);
+    const perPic = Object.entries(rows.reduce((o, r) => { (pj(r).length ? pj(r).map(n => label(r) + " · " + n) : ["Tanpa penanggung jawab"]).forEach(k => o[k] = (o[k] || 0) + 1); return o; }, {})).sort((a, b) => b[1] - a[1]);
     const kartu = r => el("div", { class:"card" },
       el("div", { class:"row", style:"gap:6px;flex-wrap:wrap" },
         el("span", { class:"chip" + (r.hari_telat > 0 ? " attn" : "") }, r.hari_telat > 0 ? r.hari_telat + " hari telat" : "Jatuh tempo hari ini"),
         el("span", { class:"chip" }, r.tahap), el("span", { class:"chip" }, r.format)),
       el("span", { class:"t" }, r.aplikasi + " #" + r.no_konten),
-      el("span", { class:"m" }, (r.tahap === "Skrip" ? "Marketing (penanggung jawab skrip): " : "Editor: ") + (pj(r).join(", ") || "belum ada")),
+      el("span", { class:"m" }, (r.tahap === "Skrip" ? "Marketing (penanggung jawab skrip): " : timAkun(r) ? "Tim akun (editor belum ditunjuk): " : "Editor: ") + (pj(r).join(", ") || "belum ada")),
       el("span", { class:"m" }, "Batas " + fmtShort(r.batas_siap) + " · rencana upload " + fmtShort(r.tgl_upload)),
       r.status ? el("span", { class:"m" }, "Status: " + r.status) : null);
     box.replaceChildren(
@@ -1077,7 +1080,7 @@ async function viewLaporanTelat() {
         pilihan([{ v:"semua", label:"Semua" }, { v:"Skrip", label:"Skrip" }, { v:"File", label:"File" }], { get: () => tahap, set: v => { tahap = v; S.telatTahap = v; }, onChange: draw })),
       el("div", { class:"row", style:"gap:6px;flex-wrap:wrap" }, perPic.map(([n, c]) => el("span", { class:"chip" + (n === "Tanpa penanggung jawab" ? " attn" : "") }, n + " · " + c))),
       el("p", { class:"hint" }, "Skrip ditagih ke marketing pemegang akun (dari Struktur tim); akun dengan beberapa pemegang dihitung untuk tiap pemegang. File ditagih ke editor (nama dari OpenBot)."),
-      tanpaPic.some(r => r.tahap === "File") ? el("div", { class:"note bad" }, el("b", "Belum ada editor: "), tanpaPic.filter(r => r.tahap === "File").length + " item File belum punya nama editor di sheet (belum ditunjuk, atau blok Single Post/YouTube yang tidak punya kolom editor). Tagih ke koordinator editor.") : null,
+      rows.some(r => r.tahap === "File" && (!r.pic || timAkun(r))) ? el("div", { class:"note bad" }, el("b", "Belum ada editor: "), rows.filter(r => r.tahap === "File" && (!r.pic || timAkun(r))).length + " item File belum punya nama editor di sheet (belum ditunjuk, atau blok Single Post/YouTube yang tidak punya kolom editor). Pekerjaannya jatuh ke tim akun; tagih ke koordinator editor.") : null,
       tanpaPic.some(r => r.tahap === "Skrip") ? el("div", { class:"note bad" }, el("b", "Akun tanpa pemegang: "), tanpaPic.filter(r => r.tahap === "Skrip").length + " item Skrip dari akun yang belum punya pemegang marketing di Struktur tim (" + [...new Set(tanpaPic.filter(r => r.tahap === "Skrip").map(r => r.aplikasi))].join(", ") + ").") : null,
       hariIni.length ? el("p", { class:"hint" }, hariIni.length + " item jatuh tempo hari ini (belum telat).") : null,
       rows.length ? el("div", { class:"stack", style:"gap:10px" }, rows.map(kartu)) : el("p", { class:"empty" }, "Tidak ada item yang perlu dikejar untuk filter ini."),
