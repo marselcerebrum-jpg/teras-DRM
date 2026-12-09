@@ -427,7 +427,7 @@ function tabs() {
   if (me.peran === "kerja") t.push({ k:"kerja", label:"Papan kerja", g:"Harian" });
   if (me.is_admin) t.push({ k:"tim", label:"Ringkasan tim", g:"Tim" }, { k:"rekap", label:"Rekap checklist", g:"Tim" });
   if (me.is_admin && me.peran !== "leader") t.push({ k:"absensi", label:"Absensi leader", g:"Tim" });
-  if (me.is_admin) t.push({ k:"rekapkerja", label:"Rekap kerja", g:"Tim" }, { k:"telat", label:"Laporan telat", g:"Tim" });
+  if (me.is_admin) t.push({ k:"rekapkerja", label:"Rekap kerja", g:"Tim" }, { k:"telat", label:"Laporan telat", g:"Tim" }, { k:"sosmed", label:"Sosmed", g:"Tim" });
   if (me.peran !== "leader") t.push({ k:"laporan", label:"Laporan harian", g:"Harian" });
   t.push({ k:"rapor", label:"Rapor mingguan", g:"Harian" });
   t.push({ k:"masukan", label:"Kritik & saran", g: me.is_admin ? "Tim" : "Harian" });
@@ -988,6 +988,54 @@ async function viewRekapKerja() {
       u.selesai.length ? el("div", { class:"stack", style:"gap:10px" }, u.selesai.map(kartuSelesai)) : el("p", { class:"empty" }, "Belum ada tugas yang selesai di periode ini."),
       el("h2", "Sedang & akan dikerjakan"),
       el("div", { class:"stack", style:"gap:10px" }, rows.filter(x => x.status !== "sudah").map(x => el("div", { class:"card" }, chipTugas(x), el("span", { class:"t" }, (x.status === "sedang" ? "▶️ " : "⏳ ") + x.judul), x.catatan ? el("span", { class:"m" }, x.catatan) : null))));
+  }
+  draw();
+  return box;
+}
+
+/* ================= SOSMED ================= */
+// Diisi OpenBot (kirim_sosmed_spill.py) lewat fungsi simpan_sosmed; halaman ini hanya membaca (admin saja, dijaga RLS).
+async function viewSosmed() {
+  const [konten, ring] = await Promise.all([
+    q(sb.from("sosmed_konten").select("*").order("tanggal", { ascending:false }).order("jam", { ascending:false }).limit(2000)),
+    q(sb.from("sosmed_ringkasan").select("*")),
+  ]);
+  if (!konten.length) return el("div", { class:"stack" }, el("h1", "Sosmed"), el("p", { class:"empty" }, "Belum ada data masuk. Data diisi OpenBot setelah update sosmed."));
+  let hari = S.sosmedHari || 7, plat = S.sosmedPlat || "semua";
+  const n0 = v => v == null ? 0 : v, angka = v => v == null ? "–" : Math.round(v).toLocaleString("id-ID");
+  const diperbarui = konten.reduce((m, r) => r.diperbarui > m ? r.diperbarui : m, "");
+  const box = el("div", { class:"stack" });
+  function draw() {
+    const since = hari ? new Date(Date.now() - hari * 864e5).toISOString().slice(0, 10) : "";
+    const rows = konten.filter(r => (!since || r.tanggal >= since) && (plat === "semua" || r.platform === plat));
+    const brands = [...new Set(ring.map(r => r.brand).concat(konten.map(r => r.brand)))];
+    const fol = (b, p) => (ring.find(r => r.brand === b && r.platform === p) || {}).follower;
+    const kartuBrand = b => {
+      const rb = rows.filter(r => r.brand === b);
+      const f = [["IG", fol(b, "Instagram")], ["Threads", fol(b, "Threads")]].filter(x => x[1] != null).map(x => x[0] + " " + ringkasAngka(x[1])).join(" · ");
+      return el("div", { class:"card" },
+        el("span", { class:"t" }, b),
+        el("span", { class:"m" }, f || "Follower belum ada"),
+        el("span", { class:"m" }, rb.length + " konten · " + angka(rb.reduce((a, r) => a + n0(r.suka), 0)) + " suka · " + angka(rb.reduce((a, r) => a + n0(r.komentar), 0)) + " komentar" + (rb.some(r => r.views != null) ? " · " + angka(rb.reduce((a, r) => a + n0(r.views), 0)) + " views" : "")));
+    };
+    const skor = r => n0(r.suka) + n0(r.komentar) * 2 + n0(r.balasan);
+    const top = rows.slice().sort((a, b) => skor(b) - skor(a)).slice(0, 15);
+    const kartuKonten = r => el("div", { class:"card" },
+      el("div", { class:"row", style:"gap:6px;flex-wrap:wrap" }, el("span", { class:"chip" }, r.brand), el("span", { class:"chip" }, r.platform), r.tipe ? el("span", { class:"chip" }, r.tipe) : null),
+      el("span", { class:"t" }, (r.caption || "(tanpa caption)").slice(0, 110)),
+      el("span", { class:"m" }, fmtShort(r.tanggal) + (r.jam ? " " + r.jam : "") + " · " + angka(r.suka) + " suka · " + angka(r.komentar) + " komentar" + (r.views != null ? " · " + angka(r.views) + " views" : "") + (r.balasan != null ? " · " + angka(r.balasan) + " balasan" : "")),
+      el("a", { href:r.link, target:"_blank", rel:"noopener" }, "Buka kontennya"));
+    box.replaceChildren(
+      el("div", { class:"page-head" },
+        el("div", el("h1", "Sosmed"), el("p", { class:"hint" }, "Data publik (follower, like, komentar, views yang tampil). Reach, save, share dan story views tidak tersedia. Diperbarui " + jam(diperbarui) + ".")),
+        el("span", { class:"sticker" }, rows.length + " konten")),
+      el("div", { class:"row" },
+        pilihan([{ v:7, label:"7 hari" }, { v:30, label:"30 hari" }, { v:0, label:"Semua" }], { get: () => hari, set: v => { hari = v; S.sosmedHari = v; }, onChange: draw }),
+        pilihan([{ v:"semua", label:"Semua" }, { v:"Instagram", label:"Instagram" }, { v:"TikTok", label:"TikTok" }, { v:"Threads", label:"Threads" }], { get: () => plat, set: v => { plat = v; S.sosmedPlat = v; }, onChange: draw })),
+      el("h2", "Per brand"),
+      el("div", { class:"stack", style:"gap:10px" }, brands.map(kartuBrand)),
+      el("h2", "Konten terbaik"),
+      top.length ? el("div", { class:"stack", style:"gap:10px" }, top.map(kartuKonten)) : el("p", { class:"empty" }, "Tidak ada konten untuk filter ini."));
   }
   draw();
   return box;
@@ -3578,6 +3626,6 @@ setInterval(cekVersi, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") cekVersi(); });
 
 /* ================= MULAI ================= */
-const VIEWS = { telat: viewLaporanTelat, rekapkerja: viewRekapKerja, strategi: viewStrategi, hook: viewHook, laporan: viewLaporan, rapor: viewRapor, catatan: viewCatatan, absensi: viewAbsensi, juara: viewJuara, ide: viewIde, modul: viewModul, link: viewTautan, struktur: viewStruktur, lainnya: viewLainnya, hari: viewHari, kerja: viewKerja, eksperimen: viewEksperimen, riset: viewRiset, masukan: viewMasukan, akun: viewAkun, tim: viewTim, rekap: viewRekap, atur: viewAtur };
+const VIEWS = { sosmed: viewSosmed, telat: viewLaporanTelat, rekapkerja: viewRekapKerja, strategi: viewStrategi, hook: viewHook, laporan: viewLaporan, rapor: viewRapor, catatan: viewCatatan, absensi: viewAbsensi, juara: viewJuara, ide: viewIde, modul: viewModul, link: viewTautan, struktur: viewStruktur, lainnya: viewLainnya, hari: viewHari, kerja: viewKerja, eksperimen: viewEksperimen, riset: viewRiset, masukan: viewMasukan, akun: viewAkun, tim: viewTim, rekap: viewRekap, atur: viewAtur };
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") { S.me = null; } });
 boot();
