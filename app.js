@@ -1055,7 +1055,9 @@ async function viewLaporanTelat() {
   const box = el("div", { class:"stack" });
   async function draw() {
     const semua = await q(sb.from("laporan_telat_konten").select("*").eq("tanggal_laporan", tgl).order("hari_telat", { ascending:false }).order("aplikasi"));
-    const rows = tahap === "semua" ? semua : semua.filter(r => r.tahap === tahap);
+    const sel = tahap === "semua" ? semua : semua.filter(r => r.tahap === tahap);
+    // Rencana upload sudah lewat = slot lama yang tidak bisa dikejar lagi; dipisah supaya tidak mengotori hitungan.
+    const rows = sel.filter(r => r.tgl_upload >= tgl), lewat = sel.filter(r => r.tgl_upload < tgl);
     const telat = rows.filter(r => r.hari_telat > 0), hariIni = rows.filter(r => r.hari_telat === 0), tanpaPic = rows.filter(r => !pj(r).length);
     const perPic = Object.entries(rows.reduce((o, r) => { (pj(r).length ? pj(r).map(n => (r.tahap === "Skrip" ? "Marketing · " : "Editor · ") + n) : ["Tanpa penanggung jawab"]).forEach(k => o[k] = (o[k] || 0) + 1); return o; }, {})).sort((a, b) => b[1] - a[1]);
     const kartu = r => el("div", { class:"card" },
@@ -1064,12 +1066,11 @@ async function viewLaporanTelat() {
         el("span", { class:"chip" }, r.tahap), el("span", { class:"chip" }, r.format)),
       el("span", { class:"t" }, r.aplikasi + " #" + r.no_konten),
       el("span", { class:"m" }, (r.tahap === "Skrip" ? "Marketing (penanggung jawab skrip): " : "Editor: ") + (pj(r).join(", ") || "belum ada")),
-      r.tahap === "Skrip" && r.pic ? el("span", { class:"m" }, "Editor yang menunggu skrip: " + r.pic) : null,
       el("span", { class:"m" }, "Batas " + fmtShort(r.batas_siap) + " · rencana upload " + fmtShort(r.tgl_upload)),
       r.status ? el("span", { class:"m" }, "Status: " + r.status) : null);
     box.replaceChildren(
       el("div", { class:"page-head" },
-        el("div", el("h1", "Laporan telat konten"), el("p", { class:"hint" }, "Skrip batas H-3, file siap batas H-1 (pukul 17.00) dari tanggal upload rencana. QC dan upload belum bisa dinilai otomatis.")),
+        el("div", el("h1", "Laporan telat konten"), el("p", { class:"hint" }, "Skrip batas H-3, file siap batas H-1 (pukul 17.00) dari tanggal upload rencana. Yang rencana upload-nya sudah lewat dipisah di bagian bawah. QC dan upload belum bisa dinilai otomatis.")),
         el("span", { class:"sticker" }, telat.length + " telat")),
       el("div", { class:"row" },
         pilihan(tglList.map(d => ({ v:d, label:fmtShort(d) })), { get: () => tgl, set: v => { tgl = v; S.telatTgl = v; }, onChange: draw }),
@@ -1079,7 +1080,10 @@ async function viewLaporanTelat() {
       tanpaPic.some(r => r.tahap === "File") ? el("div", { class:"note bad" }, el("b", "Belum ada editor: "), tanpaPic.filter(r => r.tahap === "File").length + " item File belum punya nama editor di sheet (belum ditunjuk, atau blok Single Post/YouTube yang tidak punya kolom editor). Tagih ke koordinator editor.") : null,
       tanpaPic.some(r => r.tahap === "Skrip") ? el("div", { class:"note bad" }, el("b", "Akun tanpa pemegang: "), tanpaPic.filter(r => r.tahap === "Skrip").length + " item Skrip dari akun yang belum punya pemegang marketing di Struktur tim (" + [...new Set(tanpaPic.filter(r => r.tahap === "Skrip").map(r => r.aplikasi))].join(", ") + ").") : null,
       hariIni.length ? el("p", { class:"hint" }, hariIni.length + " item jatuh tempo hari ini (belum telat).") : null,
-      rows.length ? el("div", { class:"stack", style:"gap:10px" }, rows.map(kartu)) : el("p", { class:"empty" }, "Tidak ada item untuk filter ini."));
+      rows.length ? el("div", { class:"stack", style:"gap:10px" }, rows.map(kartu)) : el("p", { class:"empty" }, "Tidak ada item yang perlu dikejar untuk filter ini."),
+      lewat.length ? el("details", { class:"stack", style:"gap:10px" },
+        el("summary", { class:"hint" }, lewat.length + " item sudah lewat rencana upload (slot lama, tidak dihitung telat)"),
+        el("div", { class:"stack", style:"gap:10px;margin-top:10px" }, lewat.map(kartu))) : null);
   }
   await draw();
   return box;
