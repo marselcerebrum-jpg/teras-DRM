@@ -1009,14 +1009,14 @@ async function viewLaporanTelat() {
     const semua = await q(sb.from("laporan_telat_konten").select("*").eq("tanggal_laporan", tgl).order("hari_telat", { ascending:false }).order("aplikasi"));
     const rows = tahap === "semua" ? semua : semua.filter(r => r.tahap === tahap);
     const telat = rows.filter(r => r.hari_telat > 0), hariIni = rows.filter(r => r.hari_telat === 0), tanpaPic = rows.filter(r => !pj(r).length);
-    const perPic = Object.entries(rows.reduce((o, r) => { (pj(r).length ? pj(r) : ["Tanpa penanggung jawab"]).forEach(k => o[k] = (o[k] || 0) + 1); return o; }, {})).sort((a, b) => b[1] - a[1]);
+    const perPic = Object.entries(rows.reduce((o, r) => { (pj(r).length ? pj(r).map(n => (r.tahap === "Skrip" ? "Marketing · " : "Editor · ") + n) : ["Tanpa penanggung jawab"]).forEach(k => o[k] = (o[k] || 0) + 1); return o; }, {})).sort((a, b) => b[1] - a[1]);
     const kartu = r => el("div", { class:"card" },
       el("div", { class:"row", style:"gap:6px;flex-wrap:wrap" },
         el("span", { class:"chip" + (r.hari_telat > 0 ? " attn" : "") }, r.hari_telat > 0 ? r.hari_telat + " hari telat" : "Jatuh tempo hari ini"),
         el("span", { class:"chip" }, r.tahap), el("span", { class:"chip" }, r.format)),
       el("span", { class:"t" }, r.aplikasi + " #" + r.no_konten),
-      el("span", { class:"m" }, (r.tahap === "Skrip" ? "Penanggung jawab skrip: " : "PIC: ") + (pj(r).join(", ") || "belum ada")),
-      r.tahap === "Skrip" && r.pic ? el("span", { class:"m" }, "Menunggu skrip: " + r.pic + " (talent/editor)") : null,
+      el("span", { class:"m" }, (r.tahap === "Skrip" ? "Marketing (penanggung jawab skrip): " : "Editor: ") + (pj(r).join(", ") || "belum ada")),
+      r.tahap === "Skrip" && r.pic ? el("span", { class:"m" }, "Editor yang menunggu skrip: " + r.pic) : null,
       el("span", { class:"m" }, "Batas " + fmtShort(r.batas_siap) + " · rencana upload " + fmtShort(r.tgl_upload)),
       r.status ? el("span", { class:"m" }, "Status: " + r.status) : null);
     box.replaceChildren(
@@ -1027,8 +1027,8 @@ async function viewLaporanTelat() {
         pilihan(tglList.map(d => ({ v:d, label:fmtShort(d) })), { get: () => tgl, set: v => { tgl = v; S.telatTgl = v; }, onChange: draw }),
         pilihan([{ v:"semua", label:"Semua" }, { v:"Skrip", label:"Skrip" }, { v:"File", label:"File" }], { get: () => tahap, set: v => { tahap = v; S.telatTahap = v; }, onChange: draw })),
       el("div", { class:"row", style:"gap:6px;flex-wrap:wrap" }, perPic.map(([n, c]) => el("span", { class:"chip" + (n === "Tanpa penanggung jawab" ? " attn" : "") }, n + " · " + c))),
-      el("p", { class:"hint" }, "Skrip ditagih ke pemegang akun (Struktur tim); akun dengan beberapa pemegang dihitung untuk tiap pemegang. File ditagih ke PIC dari sheet."),
-      tanpaPic.length ? el("div", { class:"note bad" }, el("b", "Tanpa penanggung jawab: "), tanpaPic.length + " item belum bisa ditagih ke siapa pun (File tanpa PIC di sheet, atau akun tanpa pemegang).") : null,
+      el("p", { class:"hint" }, "Skrip ditagih ke marketing pemegang akun (dari Struktur tim); akun dengan beberapa pemegang dihitung untuk tiap pemegang. File ditagih ke editor (nama dari OpenBot)."),
+      tanpaPic.length ? el("div", { class:"note bad" }, el("b", "Tanpa penanggung jawab: "), tanpaPic.length + " item belum bisa ditagih ke siapa pun (File tanpa editor di sheet, atau akun tanpa pemegang marketing).") : null,
       hariIni.length ? el("p", { class:"hint" }, hariIni.length + " item jatuh tempo hari ini (belum telat).") : null,
       rows.length ? el("div", { class:"stack", style:"gap:10px" }, rows.map(kartu)) : el("p", { class:"empty" }, "Tidak ada item untuk filter ini."));
   }
