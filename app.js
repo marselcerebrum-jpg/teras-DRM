@@ -1081,13 +1081,20 @@ async function viewSosmed() {
     q(sb.from("sosmed_ringkasan").select("*")),
   ]);
   if (!konten.length) return el("div", { class:"stack" }, el("h1", "Sosmed"), el("p", { class:"empty" }, "Belum ada data masuk. Data diisi OpenBot setelah update sosmed."));
-  let hari = S.sosmedHari || 7, plat = S.sosmedPlat || "semua";
+  let hari = S.sosmedHari || 7, plat = S.sosmedPlat || "semua", topikF = S.sosmedTopik || "semua", cari = S.sosmedCari || "";
+  const daftarTopik = [...new Set(konten.map(r => r.topik).filter(Boolean))].sort();
+  const cariIn = el("input", { type:"search", class:"field", style:"max-width:240px", placeholder:"Cari kata kunci / caption", value:cari, "aria-label":"Cari kata kunci atau caption", oninput: e => { cari = e.target.value; S.sosmedCari = cari; drawTimer(); } });
+  let t0; const drawTimer = () => { clearTimeout(t0); t0 = setTimeout(draw, 250); };
   const n0 = v => v == null ? 0 : v, angka = v => v == null ? "–" : Math.round(v).toLocaleString("id-ID");
   const diperbarui = konten.reduce((m, r) => r.diperbarui > m ? r.diperbarui : m, "");
   const box = el("div", { class:"stack" });
   function draw() {
+    const fokus = document.activeElement === cariIn;
     const since = hari ? new Date(Date.now() - hari * 864e5).toISOString().slice(0, 10) : "";
-    const rows = konten.filter(r => (!since || r.tanggal >= since) && (plat === "semua" || r.platform === plat));
+    const kata = cari.trim().toLowerCase();
+    const rows = konten.filter(r => (!since || r.tanggal >= since) && (plat === "semua" || r.platform === plat)
+      && (topikF === "semua" || (topikF === "-" ? !r.topik : r.topik === topikF))
+      && (!kata || (r.kata_kunci || "").toLowerCase().includes(kata) || (r.caption || "").toLowerCase().includes(kata)));
     const brands = [...new Set(ring.map(r => r.brand).concat(konten.map(r => r.brand)))];
     const fol = (b, p) => (ring.find(r => r.brand === b && r.platform === p) || {}).follower;
     const kartuBrand = b => {
@@ -1099,10 +1106,12 @@ async function viewSosmed() {
         el("span", { class:"m" }, rb.length + " konten · " + angka(rb.reduce((a, r) => a + n0(r.suka), 0)) + " suka · " + angka(rb.reduce((a, r) => a + n0(r.komentar), 0)) + " komentar" + (rb.some(r => r.views != null) ? " · " + angka(rb.reduce((a, r) => a + n0(r.views), 0)) + " views" : "")));
     };
     const skor = r => n0(r.suka) + n0(r.komentar) * 2 + n0(r.balasan);
-    const top = rows.slice().sort((a, b) => skor(b) - skor(a)).slice(0, 15);
+    const BATAS = 30;
+    const top = rows.slice().sort((a, b) => skor(b) - skor(a)).slice(0, BATAS);
     const kartuKonten = r => el("div", { class:"card" },
       el("div", { class:"row", style:"gap:6px;flex-wrap:wrap" }, el("span", { class:"chip" }, r.brand), el("span", { class:"chip" }, r.platform), r.tipe ? el("span", { class:"chip" }, r.tipe) : null),
       el("span", { class:"t" }, (r.caption || "(tanpa caption)").slice(0, 110)),
+      el("span", { class:"m" }, "Topik: " + (r.topik || "-") + " · Kata kunci: " + (r.kata_kunci || "-")),
       el("span", { class:"m" }, fmtShort(r.tanggal) + (r.jam ? " " + r.jam : "") + " · " + angka(r.suka) + " suka · " + angka(r.komentar) + " komentar" + (r.views != null ? " · " + angka(r.views) + " views" : "") + (r.balasan != null ? " · " + angka(r.balasan) + " balasan" : "")),
       el("a", { href:r.link, target:"_blank", rel:"noopener" }, "Buka kontennya"));
     box.replaceChildren(
@@ -1112,10 +1121,18 @@ async function viewSosmed() {
       el("div", { class:"row" },
         pilihan([{ v:7, label:"7 hari" }, { v:30, label:"30 hari" }, { v:0, label:"Semua" }], { get: () => hari, set: v => { hari = v; S.sosmedHari = v; }, onChange: draw }),
         pilihan([{ v:"semua", label:"Semua" }, { v:"Instagram", label:"Instagram" }, { v:"TikTok", label:"TikTok" }, { v:"Threads", label:"Threads" }], { get: () => plat, set: v => { plat = v; S.sosmedPlat = v; }, onChange: draw })),
+      el("div", { class:"row", style:"align-items:center;gap:8px;flex-wrap:wrap" },
+        el("select", { class:"field", style:"max-width:240px", "aria-label":"Filter topik", onchange: e => { topikF = e.target.value; S.sosmedTopik = topikF; draw(); } },
+          el("option", { value:"semua", selected: topikF === "semua" }, "Semua topik"),
+          daftarTopik.map(t => el("option", { value:t, selected: topikF === t }, t)),
+          konten.some(r => !r.topik) ? el("option", { value:"-", selected: topikF === "-" }, "Belum ada topik (-)") : null),
+        cariIn),
       el("h2", "Per brand"),
       el("div", { class:"stack", style:"gap:10px" }, brands.map(kartuBrand)),
       el("h2", "Konten terbaik"),
+      rows.length > top.length ? el("p", { class:"hint" }, "Menampilkan " + top.length + " dari " + rows.length + " konten, urut interaksi tertinggi.") : null,
       top.length ? el("div", { class:"stack", style:"gap:10px" }, top.map(kartuKonten)) : el("p", { class:"empty" }, "Tidak ada konten untuk filter ini."));
+    if (fokus) { cariIn.focus(); cariIn.setSelectionRange(cariIn.value.length, cariIn.value.length); }
   }
   draw();
   return box;
