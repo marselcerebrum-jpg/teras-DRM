@@ -25,8 +25,18 @@ module.exports = async (req, res) => {
     const [saya] = await m.json();
     if (!saya || !saya.aktif) return res.status(403).json({ error: "Hanya anggota aktif" });
 
-    const hari = Math.min(Math.max(parseInt(req.query.hari, 10) || 14, 1), 60);
-    const dari = wib(-(hari - 1)), sampai = wib(0);
+    // Rentang: ?dari=YYYY-MM-DD&sampai=YYYY-MM-DD (maks. 366 hari, batas Markaz), atau ?hari=N untuk N hari terakhir.
+    const tgl = v => /^\d{4}-\d{2}-\d{2}$/.test(v || "") && !isNaN(Date.parse(v));
+    let dari, sampai;
+    if (req.query.dari || req.query.sampai) {
+      if (!tgl(req.query.dari) || !tgl(req.query.sampai)) return res.status(400).json({ error: "Format tanggal harus YYYY-MM-DD" });
+      dari = req.query.dari; sampai = req.query.sampai;
+      if (dari > sampai) return res.status(400).json({ error: "Tanggal awal tidak boleh setelah tanggal akhir" });
+      if ((Date.parse(sampai) - Date.parse(dari)) / 864e5 > 365) return res.status(400).json({ error: "Rentang maksimal 366 hari" });
+    } else {
+      const hari = Math.min(Math.max(parseInt(req.query.hari, 10) || 14, 1), 60);
+      dari = wib(-(hari - 1)); sampai = wib(0);
+    }
     const hasil = [];
     // Markaz meminta satu permintaan pada satu waktu (bukan paralel).
     for (const [slug, nama] of APLIKASI) {

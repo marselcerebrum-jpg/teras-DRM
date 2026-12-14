@@ -997,7 +997,10 @@ async function viewRekapKerja() {
 /* ================= PENDAFTAR APLIKASI (MARKAZ) ================= */
 // Akun peserta baru per hari tiap aplikasi, ditarik server dari Markaz lewat /api/markaz (API key hanya di server).
 async function viewPendaftar() {
-  let hari = S.daftarHari || 14, apl = S.daftarApl || "semua";
+  const wibHariIni = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  const geser = (t, n) => new Date(Date.parse(t) + n * 864e5).toISOString().slice(0, 10);
+  let apl = S.daftarApl || "semua";
+  let dari = S.daftarDari || geser(wibHariIni(), -13), sampai = S.daftarSampai || wibHariIni();
   const cache = {};
   const box = el("div", { class:"stack" });
   const n = v => v == null ? "–" : Math.round(v).toLocaleString("id-ID");
@@ -1006,13 +1009,14 @@ async function viewPendaftar() {
     let d;
     try {
       const { data: { session } } = await sb.auth.getSession();
-      if (!cache[hari]) {
-        const r = await fetch("/api/markaz?hari=" + hari, { headers:{ Authorization:"Bearer " + session.access_token } });
+      const kunci = dari + "|" + sampai;
+      if (!cache[kunci]) {
+        const r = await fetch("/api/markaz?dari=" + dari + "&sampai=" + sampai, { headers:{ Authorization:"Bearer " + session.access_token } });
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || "Gagal memuat");
-        cache[hari] = j;
+        cache[kunci] = j;
       }
-      d = cache[hari];
+      d = cache[kunci];
     } catch (e) {
       box.replaceChildren(el("h1", "Pendaftar aplikasi"), el("div", { class:"note bad" }, "Tidak bisa memuat data Markaz: " + e.message));
       return;
@@ -1035,21 +1039,33 @@ async function viewPendaftar() {
       const a = el("a", { href: URL.createObjectURL(new Blob(["\ufeff" + html], { type:"application/vnd.ms-excel" })), download: "pendaftar-harian-" + (apl === "semua" ? "semua-aplikasi" : apl) + "-" + d.dari + "_" + d.sampai + ".xls" });
       document.body.append(a); a.click(); a.remove();
     };
+    const inDari = el("input", { type:"date", class:"field", style:"width:auto", value:dari, max:wibHariIni() });
+    const inSampai = el("input", { type:"date", class:"field", style:"width:auto", value:sampai, max:wibHariIni() });
     box.replaceChildren(
       el("div", { class:"page-head" },
         el("div", el("h1", "Pendaftar aplikasi"), el("p", { class:"hint" }, "Jumlah akun peserta baru per hari dari Markaz (bukan jumlah instal aplikasi). Angka hari ini belum final sampai lewat 23.59 WIB.")),
-        el("span", { class:"sticker" }, n(jumlah) + " dalam " + hari + " hari")),
+        el("span", { class:"sticker" }, n(jumlah) + " dalam " + tgls.length + " hari")),
       el("div", { class:"row" },
         el("select", { class:"field", style:"max-width:220px", "aria-label":"Pilih aplikasi", onchange: e => { apl = e.target.value; S.daftarApl = apl; draw(); } },
           el("option", { value:"semua", selected: apl === "semua" }, "Semua aplikasi"),
           d.aplikasi.map(a => el("option", { value:a.slug, selected: apl === a.slug }, a.nama))),
-        pilihan([{ v:7, label:"7 hari" }, { v:14, label:"14 hari" }, { v:30, label:"30 hari" }], { get: () => hari, set: v => { hari = v; S.daftarHari = v; }, onChange: draw }),
+        pilihan([{ v:7, label:"7 hari" }, { v:14, label:"14 hari" }, { v:30, label:"30 hari" }], { get: () => (sampai === wibHariIni() && [7, 14, 30].find(h => geser(sampai, -(h - 1)) === dari)) || 0, set: v => { sampai = wibHariIni(); dari = geser(sampai, -(v - 1)); S.daftarDari = dari; S.daftarSampai = sampai; }, onChange: draw }),
         el("button", { type:"button", class:"btn", onclick: unduh }, "Unduh Excel" + (apl === "semua" ? " (semua aplikasi)" : " – " + (pilih[0] || {}).nama))),
+      el("div", { class:"row", style:"align-items:center;gap:8px;flex-wrap:wrap" },
+        el("label", { class:"hint" }, "Dari ", inDari),
+        el("label", { class:"hint" }, "Sampai ", inSampai),
+        el("button", { type:"button", class:"btn", onclick: () => {
+          const a = inDari.value, b = inSampai.value;
+          if (!a || !b) return toast("Isi kedua tanggal dulu");
+          if (a > b) return toast("Tanggal awal tidak boleh setelah tanggal akhir");
+          if ((Date.parse(b) - Date.parse(a)) / 864e5 > 365) return toast("Rentang maksimal 366 hari");
+          dari = a; sampai = b; S.daftarDari = a; S.daftarSampai = b; draw();
+        } }, "Terapkan rentang")),
       apl !== "semua" && ok.length ? el("div", { class:"table-wrap" }, el("table", {},
         el("thead", el("tr", el("th", "Tanggal"), el("th", "Pendaftar"), el("th", "Status"))),
         el("tbody", tgls.slice().reverse().map(t => { const x = nilai(ok[0], t); return el("tr", el("td", fmtShort(t)), el("td", x ? el("b", n(x.total)) : "–"), el("td", x ? (x.is_final ? "final" : "belum final") : "–")); })))) : apl !== "semua" ? null : el("div", { class:"table-wrap" }, el("table", {},
-        el("thead", el("tr", el("th", "Aplikasi"), el("th", "Hari ini*"), el("th", "Kemarin"), el("th", hari + " hari"), el("th", "Rata-rata/hari"))),
-        el("tbody", ok.map(a => el("tr", el("td", a.nama), el("td", n((nilai(a, hariIni) || {}).total)), el("td", n((nilai(a, kemarin) || {}).total)), el("td", el("b", n(a.total))), el("td", n((a.total || 0) / hari))))))),
+        el("thead", el("tr", el("th", "Aplikasi"), el("th", "Hari ini*"), el("th", "Kemarin"), el("th", tgls.length + " hari"), el("th", "Rata-rata/hari"))),
+        el("tbody", ok.map(a => el("tr", el("td", a.nama), el("td", n((nilai(a, hariIni) || {}).total)), el("td", n((nilai(a, kemarin) || {}).total)), el("td", el("b", n(a.total))), el("td", n((a.total || 0) / tgls.length))))))),
       galat.length ? el("div", { class:"note warn" }, "Belum bisa dimuat: " + galat.map(a => a.nama + " (" + a.galat + ")").join(", ")) : null,
       el("p", { class:"hint" }, "*Belum final. Data dari Markaz, rentang " + fmtShort(d.dari) + " – " + fmtShort(d.sampai) + "."));
   }
