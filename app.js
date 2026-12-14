@@ -1081,38 +1081,45 @@ async function viewSosmed() {
     q(sb.from("sosmed_ringkasan").select("*")),
   ]);
   if (!konten.length) return el("div", { class:"stack" }, el("h1", "Sosmed"), el("p", { class:"empty" }, "Belum ada data masuk. Data diisi OpenBot setelah update sosmed."));
-  let hari = S.sosmedHari || 7, plat = S.sosmedPlat || "semua", topikF = S.sosmedTopik || "semua", cari = S.sosmedCari || "";
+  let hari = S.sosmedHari || 7, plat = S.sosmedPlat || "semua", topikF = S.sosmedTopik || "semua", cari = S.sosmedCari || "", brandF = S.sosmedBrand || "semua", urut = S.sosmedUrut || "interaksi";
   const daftarTopik = [...new Set(konten.map(r => r.topik).filter(Boolean))].sort();
   const cariIn = el("input", { type:"search", class:"field", style:"max-width:240px", placeholder:"Cari kata kunci / caption", value:cari, "aria-label":"Cari kata kunci atau caption", oninput: e => { cari = e.target.value; S.sosmedCari = cari; drawTimer(); } });
   let t0; const drawTimer = () => { clearTimeout(t0); t0 = setTimeout(draw, 250); };
   const n0 = v => v == null ? 0 : v, angka = v => v == null ? "–" : Math.round(v).toLocaleString("id-ID");
   const diperbarui = konten.reduce((m, r) => r.diperbarui > m ? r.diperbarui : m, "");
   const box = el("div", { class:"stack" });
+  const skor = r => n0(r.suka) + n0(r.komentar) * 2 + n0(r.balasan);
+  // Pembanding "naik": median interaksi per brand+platform dari semua data yang ada (minimal 5 konten).
+  const med = {};
+  (() => { const g = {}; konten.forEach(r => (g[r.brand + "|" + r.platform] ||= []).push(skor(r))); for (const [k, v] of Object.entries(g)) { if (v.length < 5) continue; v.sort((a, b) => a - b); med[k] = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2; } })();
+  const naik = r => { const m = med[r.brand + "|" + r.platform]; return m > 0 && skor(r) >= 2 * m ? skor(r) / m : 0; };
+  const urutan = { interaksi: (a, b) => skor(b) - skor(a), terbaru: (a, b) => (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")), suka: (a, b) => n0(b.suka) - n0(a.suka), komentar: (a, b) => n0(b.komentar) - n0(a.komentar), views: (a, b) => n0(b.views) - n0(a.views) };
   function draw() {
     const fokus = document.activeElement === cariIn;
     const since = hari ? new Date(Date.now() - hari * 864e5).toISOString().slice(0, 10) : "";
     const kata = cari.trim().toLowerCase();
-    const rows = konten.filter(r => (!since || r.tanggal >= since) && (plat === "semua" || r.platform === plat)
+    const rows = konten.filter(r => (!since || r.tanggal >= since) && (brandF === "semua" || r.brand === brandF) && (plat === "semua" || r.platform === plat)
       && (topikF === "semua" || (topikF === "-" ? !r.topik : r.topik === topikF))
       && (!kata || (r.kata_kunci || "").toLowerCase().includes(kata) || (r.caption || "").toLowerCase().includes(kata)));
-    const brands = [...new Set(ring.map(r => r.brand).concat(konten.map(r => r.brand)))];
+    const semuaBrand = [...new Set(ring.map(r => r.brand).concat(konten.map(r => r.brand)))].sort();
+    const brands = brandF === "semua" ? semuaBrand : [brandF];
     const fol = (b, p) => (ring.find(r => r.brand === b && r.platform === p) || {}).follower;
     const kartuBrand = b => {
       const rb = rows.filter(r => r.brand === b);
       const f = [["IG", fol(b, "Instagram")], ["Threads", fol(b, "Threads")]].filter(x => x[1] != null).map(x => x[0] + " " + ringkasAngka(x[1])).join(" · ");
-      return el("div", { class:"card" },
+      return el("div", { class:"card", style: brandF === "semua" ? "cursor:pointer" : "", title: brandF === "semua" ? "Klik untuk melihat konten brand ini" : "", onclick: () => { if (brandF === "semua") { brandF = b; S.sosmedBrand = b; draw(); } } },
         el("span", { class:"t" }, b),
         el("span", { class:"m" }, f || "Follower belum ada"),
         el("span", { class:"m" }, rb.length + " konten · " + angka(rb.reduce((a, r) => a + n0(r.suka), 0)) + " suka · " + angka(rb.reduce((a, r) => a + n0(r.komentar), 0)) + " komentar" + (rb.some(r => r.views != null) ? " · " + angka(rb.reduce((a, r) => a + n0(r.views), 0)) + " views" : "")));
     };
-    const skor = r => n0(r.suka) + n0(r.komentar) * 2 + n0(r.balasan);
-    const BATAS = 30;
-    const top = rows.slice().sort((a, b) => skor(b) - skor(a)).slice(0, BATAS);
+    const BATAS = brandF === "semua" ? 30 : 100;
+    const top = rows.slice().sort(urutan[urut]).slice(0, BATAS);
     const kartuKonten = r => el("div", { class:"card" },
-      el("div", { class:"row", style:"gap:6px;flex-wrap:wrap" }, el("span", { class:"chip" }, r.brand), el("span", { class:"chip" }, r.platform), r.tipe ? el("span", { class:"chip" }, r.tipe) : null),
+      el("div", { class:"row", style:"gap:6px;flex-wrap:wrap" }, naik(r) ? el("span", { class:"chip attn" }, "↑ Naik " + naik(r).toLocaleString("id-ID", { maximumFractionDigits:1 }) + "× median") : null, el("span", { class:"chip" }, r.brand), el("span", { class:"chip" }, r.platform), r.tipe ? el("span", { class:"chip" }, r.tipe) : null),
       el("span", { class:"t" }, (r.caption || "(tanpa caption)").slice(0, 110)),
       el("span", { class:"m" }, "Topik: " + (r.topik || "-") + " · Kata kunci: " + (r.kata_kunci || "-")),
       el("span", { class:"m" }, fmtShort(r.tanggal) + (r.jam ? " " + r.jam : "") + " · " + angka(r.suka) + " suka · " + angka(r.komentar) + " komentar" + (r.views != null ? " · " + angka(r.views) + " views" : "") + (r.balasan != null ? " · " + angka(r.balasan) + " balasan" : "")),
+      el("span", { class:"m" }, "Interaksi " + angka(skor(r)) + (r.follower > 0 && r.suka != null ? " · ER " + (((n0(r.suka) + n0(r.komentar)) / r.follower) * 100).toLocaleString("id-ID", { maximumFractionDigits:2 }) + "% dari follower" : "")),
       el("a", { href:r.link, target:"_blank", rel:"noopener" }, "Buka kontennya"));
     box.replaceChildren(
       el("div", { class:"page-head" },
@@ -1122,15 +1129,19 @@ async function viewSosmed() {
         pilihan([{ v:7, label:"7 hari" }, { v:30, label:"30 hari" }, { v:0, label:"Semua" }], { get: () => hari, set: v => { hari = v; S.sosmedHari = v; }, onChange: draw }),
         pilihan([{ v:"semua", label:"Semua" }, { v:"Instagram", label:"Instagram" }, { v:"TikTok", label:"TikTok" }, { v:"Threads", label:"Threads" }], { get: () => plat, set: v => { plat = v; S.sosmedPlat = v; }, onChange: draw })),
       el("div", { class:"row", style:"align-items:center;gap:8px;flex-wrap:wrap" },
+        el("select", { class:"field", style:"max-width:220px", "aria-label":"Pilih brand", onchange: e => { brandF = e.target.value; S.sosmedBrand = brandF; draw(); } },
+          el("option", { value:"semua", selected: brandF === "semua" }, "Semua brand"),
+          semuaBrand.map(b => el("option", { value:b, selected: brandF === b }, b))),
         el("select", { class:"field", style:"max-width:240px", "aria-label":"Filter topik", onchange: e => { topikF = e.target.value; S.sosmedTopik = topikF; draw(); } },
           el("option", { value:"semua", selected: topikF === "semua" }, "Semua topik"),
           daftarTopik.map(t => el("option", { value:t, selected: topikF === t }, t)),
           konten.some(r => !r.topik) ? el("option", { value:"-", selected: topikF === "-" }, "Belum ada topik (-)") : null),
         cariIn),
-      el("h2", "Per brand"),
+      pilihan([{ v:"interaksi", label:"Interaksi tertinggi" }, { v:"terbaru", label:"Terbaru" }, { v:"suka", label:"Suka" }, { v:"komentar", label:"Komentar" }, { v:"views", label:"Views" }], { get: () => urut, set: v => { urut = v; S.sosmedUrut = v; }, onChange: draw }),
+      el("h2", brandF === "semua" ? "Per brand (klik untuk melihat kontennya)" : "Ringkasan " + brandF),
       el("div", { class:"stack", style:"gap:10px" }, brands.map(kartuBrand)),
-      el("h2", "Konten terbaik"),
-      rows.length > top.length ? el("p", { class:"hint" }, "Menampilkan " + top.length + " dari " + rows.length + " konten, urut interaksi tertinggi.") : null,
+      el("h2", "Konten tayang" + (brandF === "semua" ? "" : " – " + brandF)),
+      el("p", { class:"hint" }, "Interaksi = suka + 2× komentar + balasan. \"Naik\" = interaksi minimal 2× median konten brand dan platform yang sama. ER = (suka + komentar) ÷ follower." + (rows.length > top.length ? " Menampilkan " + top.length + " dari " + rows.length + " konten." : "")),
       top.length ? el("div", { class:"stack", style:"gap:10px" }, top.map(kartuKonten)) : el("p", { class:"empty" }, "Tidak ada konten untuk filter ini."));
     if (fokus) { cariIn.focus(); cariIn.setSelectionRange(cariIn.value.length, cariIn.value.length); }
   }
