@@ -1017,11 +1017,24 @@ async function viewPendaftar() {
     const ok = d.aplikasi.filter(a => !a.galat).sort((a, b) => (b.total || 0) - (a.total || 0));
     const galat = d.aplikasi.filter(a => a.galat);
     const jumlah = ok.reduce((t, a) => t + (a.total || 0), 0);
+    // Excel: satu baris per tanggal, satu kolom per aplikasi (tabel HTML berekstensi .xls, dibuka Excel tanpa pengaturan pemisah).
+    const unduh = () => {
+      const tgls = []; for (let t = Date.parse(d.dari); t <= Date.parse(d.sampai); t += 864e5) tgls.push(new Date(t).toISOString().slice(0, 10));
+      const apl = d.aplikasi.filter(a => !a.galat);
+      const sel = v => "<td>" + String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</td>";
+      const html = "<html><head><meta charset=\"utf-8\"></head><body><table border=\"1\"><tr><th>Tanggal</th>" + apl.map(a => "<th>" + a.nama.replace(/&/g, "&amp;") + "</th>").join("") + "<th>Total</th><th>Status</th></tr>"
+        + tgls.map(t => { const v = apl.map(a => nilai(a, t)); return "<tr>" + sel(t) + v.map(x => x ? "<td>" + x.total + "</td>" : "<td></td>").join("") + "<td>" + v.reduce((j, x) => j + (x ? x.total : 0), 0) + "</td>" + sel(v.every(x => !x || x.is_final) ? "final" : "belum final") + "</tr>"; }).join("")
+        + "</table></body></html>";
+      const a = el("a", { href: URL.createObjectURL(new Blob(["\ufeff" + html], { type:"application/vnd.ms-excel" })), download: "pendaftar-harian-" + d.dari + "_" + d.sampai + ".xls" });
+      document.body.append(a); a.click(); a.remove();
+    };
     box.replaceChildren(
       el("div", { class:"page-head" },
         el("div", el("h1", "Pendaftar aplikasi"), el("p", { class:"hint" }, "Jumlah akun peserta baru per hari dari Markaz (bukan jumlah instal aplikasi). Angka hari ini belum final sampai lewat 23.59 WIB.")),
         el("span", { class:"sticker" }, n(jumlah) + " dalam " + hari + " hari")),
-      pilihan([{ v:7, label:"7 hari" }, { v:14, label:"14 hari" }, { v:30, label:"30 hari" }], { get: () => hari, set: v => { hari = v; S.daftarHari = v; }, onChange: draw }),
+      el("div", { class:"row" },
+        pilihan([{ v:7, label:"7 hari" }, { v:14, label:"14 hari" }, { v:30, label:"30 hari" }], { get: () => hari, set: v => { hari = v; S.daftarHari = v; }, onChange: draw }),
+        el("button", { type:"button", class:"btn", onclick: unduh }, "Unduh Excel (harian)")),
       el("div", { class:"table-wrap" }, el("table", {},
         el("thead", el("tr", el("th", "Aplikasi"), el("th", "Hari ini*"), el("th", "Kemarin"), el("th", hari + " hari"), el("th", "Rata-rata/hari"))),
         el("tbody", ok.map(a => el("tr", el("td", a.nama), el("td", n((nilai(a, hariIni) || {}).total)), el("td", n((nilai(a, kemarin) || {}).total)), el("td", el("b", n(a.total))), el("td", n((a.total || 0) / hari))))))),
