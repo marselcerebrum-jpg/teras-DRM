@@ -15,7 +15,7 @@ module.exports = async (req, res) => {
   if (req.method !== "GET") return res.status(405).json({ error: "Gunakan GET" });
   const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
   if (!token) return res.status(401).json({ error: "Perlu login" });
-  const kunci = process.env.MARKAZ_API_KEY;
+  const kunci = process.env.MARKAZ_API_KEY || process.env.markaz_api_key; // nama di Vercel sempat tertulis huruf kecil
   if (!kunci) return res.status(503).json({ error: "MARKAZ_API_KEY belum diisi di Vercel" });
   try {
     const u = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${token}` } });
