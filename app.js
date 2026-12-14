@@ -1098,6 +1098,9 @@ async function viewSosmed() {
     const fokus = document.activeElement === cariIn;
     const since = hari ? new Date(Date.now() - hari * 864e5).toISOString().slice(0, 10) : "";
     const kata = cari.trim().toLowerCase();
+    // jumlah konten per platform untuk brand dan periode yang dipilih (tombol platform)
+    const perPlat = {}; konten.forEach(r => { if ((!since || r.tanggal >= since) && (brandF === "semua" || r.brand === brandF)) perPlat[r.platform] = (perPlat[r.platform] || 0) + 1; });
+    const jmlSemua = Object.values(perPlat).reduce((a, b) => a + b, 0);
     const rows = konten.filter(r => (!since || r.tanggal >= since) && (brandF === "semua" || r.brand === brandF) && (plat === "semua" || r.platform === plat)
       && (topikF === "semua" || (topikF === "-" ? !r.topik : r.topik === topikF))
       && (!kata || (r.kata_kunci || "").toLowerCase().includes(kata) || (r.caption || "").toLowerCase().includes(kata)));
@@ -1127,7 +1130,7 @@ async function viewSosmed() {
         el("span", { class:"sticker" }, rows.length + " konten")),
       el("div", { class:"row" },
         pilihan([{ v:7, label:"7 hari" }, { v:30, label:"30 hari" }, { v:0, label:"Semua" }], { get: () => hari, set: v => { hari = v; S.sosmedHari = v; }, onChange: draw }),
-        pilihan([{ v:"semua", label:"Semua" }, { v:"Instagram", label:"Instagram" }, { v:"TikTok", label:"TikTok" }, { v:"Threads", label:"Threads" }], { get: () => plat, set: v => { plat = v; S.sosmedPlat = v; }, onChange: draw })),
+        pilihan([{ v:"semua", label:"Semua platform (" + jmlSemua + ")" }, { v:"Instagram", label:"Instagram (" + (perPlat.Instagram || 0) + ")" }, { v:"TikTok", label:"TikTok (" + (perPlat.TikTok || 0) + ")" }, { v:"Threads", label:"Threads (" + (perPlat.Threads || 0) + ")" }], { get: () => plat, set: v => { plat = v; S.sosmedPlat = v; }, onChange: draw })),
       el("div", { class:"row", style:"align-items:center;gap:8px;flex-wrap:wrap" },
         el("select", { class:"field", style:"max-width:220px", "aria-label":"Pilih brand", onchange: e => { brandF = e.target.value; S.sosmedBrand = brandF; draw(); } },
           el("option", { value:"semua", selected: brandF === "semua" }, "Semua brand"),
