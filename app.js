@@ -427,7 +427,8 @@ function tabs() {
   if (me.peran === "kerja") t.push({ k:"kerja", label:"Papan kerja", g:"Harian" });
   if (me.is_admin) t.push({ k:"tim", label:"Ringkasan tim", g:"Tim" }, { k:"rekap", label:"Rekap checklist", g:"Tim" });
   if (me.is_admin && me.peran !== "leader") t.push({ k:"absensi", label:"Absensi leader", g:"Tim" });
-  if (me.is_admin) t.push({ k:"rekapkerja", label:"Rekap kerja", g:"Tim" }, { k:"telat", label:"Laporan telat", g:"Tim" }, { k:"sosmed", label:"Sosmed", g:"Tim" });
+  if (me.is_admin) t.push({ k:"rekapkerja", label:"Rekap kerja", g:"Tim" });
+  t.push({ k:"telat", label:"Laporan telat", g: me.is_admin ? "Tim" : "Ruang tim" }, { k:"sosmed", label:"Sosmed", g: me.is_admin ? "Tim" : "Ruang tim" }, { k:"pendaftar", label:"Pendaftar aplikasi", g: me.is_admin ? "Tim" : "Ruang tim" });
   if (me.peran !== "leader") t.push({ k:"laporan", label:"Laporan harian", g:"Harian" });
   t.push({ k:"rapor", label:"Rapor mingguan", g:"Harian" });
   t.push({ k:"masukan", label:"Kritik & saran", g: me.is_admin ? "Tim" : "Harian" });
@@ -993,8 +994,46 @@ async function viewRekapKerja() {
   return box;
 }
 
+/* ================= PENDAFTAR APLIKASI (MARKAZ) ================= */
+// Akun peserta baru per hari tiap aplikasi, ditarik server dari Markaz lewat /api/markaz (API key hanya di server).
+async function viewPendaftar() {
+  let hari = S.daftarHari || 14;
+  const box = el("div", { class:"stack" });
+  const n = v => v == null ? "–" : Math.round(v).toLocaleString("id-ID");
+  async function draw() {
+    box.replaceChildren(el("h1", "Pendaftar aplikasi"), el("p", { class:"hint" }, "Memuat dari Markaz…"));
+    let d;
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      const r = await fetch("/api/markaz?hari=" + hari, { headers:{ Authorization:"Bearer " + session.access_token } });
+      d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Gagal memuat");
+    } catch (e) {
+      box.replaceChildren(el("h1", "Pendaftar aplikasi"), el("div", { class:"note bad" }, "Tidak bisa memuat data Markaz: " + e.message));
+      return;
+    }
+    const hariIni = d.sampai, kemarin = new Date(Date.parse(d.sampai) - 864e5).toISOString().slice(0, 10);
+    const nilai = (a, tgl) => (a.harian || []).find(x => x.date === tgl);
+    const ok = d.aplikasi.filter(a => !a.galat).sort((a, b) => (b.total || 0) - (a.total || 0));
+    const galat = d.aplikasi.filter(a => a.galat);
+    const jumlah = ok.reduce((t, a) => t + (a.total || 0), 0);
+    box.replaceChildren(
+      el("div", { class:"page-head" },
+        el("div", el("h1", "Pendaftar aplikasi"), el("p", { class:"hint" }, "Jumlah akun peserta baru per hari dari Markaz (bukan jumlah instal aplikasi). Angka hari ini belum final sampai lewat 23.59 WIB.")),
+        el("span", { class:"sticker" }, n(jumlah) + " dalam " + hari + " hari")),
+      pilihan([{ v:7, label:"7 hari" }, { v:14, label:"14 hari" }, { v:30, label:"30 hari" }], { get: () => hari, set: v => { hari = v; S.daftarHari = v; }, onChange: draw }),
+      el("div", { class:"table-wrap" }, el("table", {},
+        el("thead", el("tr", el("th", "Aplikasi"), el("th", "Hari ini*"), el("th", "Kemarin"), el("th", hari + " hari"), el("th", "Rata-rata/hari"))),
+        el("tbody", ok.map(a => el("tr", el("td", a.nama), el("td", n((nilai(a, hariIni) || {}).total)), el("td", n((nilai(a, kemarin) || {}).total)), el("td", el("b", n(a.total))), el("td", n((a.total || 0) / hari))))))),
+      galat.length ? el("div", { class:"note warn" }, "Belum bisa dimuat: " + galat.map(a => a.nama + " (" + a.galat + ")").join(", ")) : null,
+      el("p", { class:"hint" }, "*Belum final. Data dari Markaz, rentang " + fmtShort(d.dari) + " – " + fmtShort(d.sampai) + "."));
+  }
+  await draw();
+  return box;
+}
+
 /* ================= SOSMED ================= */
-// Diisi OpenBot (kirim_sosmed_spill.py) lewat fungsi simpan_sosmed; halaman ini hanya membaca (admin saja, dijaga RLS).
+// Diisi OpenBot (kirim_sosmed_spill.py) lewat fungsi simpan_sosmed; halaman ini hanya membaca (semua anggota, dijaga RLS).
 async function viewSosmed() {
   const [konten, ring] = await Promise.all([
     q(sb.from("sosmed_konten").select("*").order("tanggal", { ascending:false }).order("jam", { ascending:false }).limit(2000)),
@@ -1042,7 +1081,7 @@ async function viewSosmed() {
 }
 
 /* ================= LAPORAN TELAT KONTEN ================= */
-// Diisi OpenBot tiap 07.30 WIB lewat fungsi simpan_laporan_telat; halaman ini hanya membaca (admin saja, dijaga RLS).
+// Diisi OpenBot tiap 07.30 WIB lewat fungsi simpan_laporan_telat; halaman ini hanya membaca (semua anggota, dijaga RLS).
 async function viewLaporanTelat() {
   const tglList = [...new Set((await q(sb.from("laporan_telat_konten").select("tanggal_laporan").order("tanggal_laporan", { ascending:false }).limit(500))).map(r => r.tanggal_laporan))].slice(0, 30);
   if (!tglList.length) return el("div", { class:"stack" }, el("h1", "Laporan telat konten"), el("p", { class:"empty" }, "Belum ada laporan masuk. Laporan diisi otomatis tiap pagi oleh OpenBot."));
@@ -3633,6 +3672,6 @@ setInterval(cekVersi, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") cekVersi(); });
 
 /* ================= MULAI ================= */
-const VIEWS = { sosmed: viewSosmed, telat: viewLaporanTelat, rekapkerja: viewRekapKerja, strategi: viewStrategi, hook: viewHook, laporan: viewLaporan, rapor: viewRapor, catatan: viewCatatan, absensi: viewAbsensi, juara: viewJuara, ide: viewIde, modul: viewModul, link: viewTautan, struktur: viewStruktur, lainnya: viewLainnya, hari: viewHari, kerja: viewKerja, eksperimen: viewEksperimen, riset: viewRiset, masukan: viewMasukan, akun: viewAkun, tim: viewTim, rekap: viewRekap, atur: viewAtur };
+const VIEWS = { pendaftar: viewPendaftar, sosmed: viewSosmed, telat: viewLaporanTelat, rekapkerja: viewRekapKerja, strategi: viewStrategi, hook: viewHook, laporan: viewLaporan, rapor: viewRapor, catatan: viewCatatan, absensi: viewAbsensi, juara: viewJuara, ide: viewIde, modul: viewModul, link: viewTautan, struktur: viewStruktur, lainnya: viewLainnya, hari: viewHari, kerja: viewKerja, eksperimen: viewEksperimen, riset: viewRiset, masukan: viewMasukan, akun: viewAkun, tim: viewTim, rekap: viewRekap, atur: viewAtur };
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") { S.me = null; } });
 boot();
