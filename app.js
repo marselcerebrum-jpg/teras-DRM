@@ -1081,7 +1081,10 @@ async function viewSosmed() {
     q(sb.from("sosmed_ringkasan").select("*")),
   ]);
   if (!konten.length) return el("div", { class:"stack" }, el("h1", "Sosmed"), el("p", { class:"empty" }, "Belum ada data masuk. Data diisi OpenBot setelah update sosmed."));
-  let hari = S.sosmedHari || 7, plat = S.sosmedPlat || "semua", topikF = S.sosmedTopik || "semua", cari = S.sosmedCari || "", brandF = S.sosmedBrand || "semua", urut = S.sosmedUrut || "interaksi";
+  const wibHariIni = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  const geser = (t, n) => new Date(Date.parse(t) + n * 864e5).toISOString().slice(0, 10);
+  let dari = S.sosmedDari !== undefined ? S.sosmedDari : geser(wibHariIni(), -6), sampai = S.sosmedSampai !== undefined ? S.sosmedSampai : wibHariIni();
+  let plat = S.sosmedPlat || "semua", topikF = S.sosmedTopik || "semua", cari = S.sosmedCari || "", brandF = S.sosmedBrand || "semua", urut = S.sosmedUrut || "interaksi";
   const daftarTopik = [...new Set(konten.map(r => r.topik).filter(Boolean))].sort();
   const cariIn = el("input", { type:"search", class:"field", style:"max-width:240px", placeholder:"Cari kata kunci / caption", value:cari, "aria-label":"Cari kata kunci atau caption", oninput: e => { cari = e.target.value; S.sosmedCari = cari; drawTimer(); } });
   let t0; const drawTimer = () => { clearTimeout(t0); t0 = setTimeout(draw, 250); };
@@ -1096,12 +1099,17 @@ async function viewSosmed() {
   const urutan = { interaksi: (a, b) => skor(b) - skor(a), terbaru: (a, b) => (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")), suka: (a, b) => n0(b.suka) - n0(a.suka), komentar: (a, b) => n0(b.komentar) - n0(a.komentar), views: (a, b) => n0(b.views) - n0(a.views) };
   function draw() {
     const fokus = document.activeElement === cariIn;
-    const since = hari ? new Date(Date.now() - hari * 864e5).toISOString().slice(0, 10) : "";
+    const dalamRentang = r => (!dari || r.tanggal >= dari) && (!sampai || r.tanggal <= sampai);
+    const inDari = el("input", { type:"date", class:"field", style:"width:auto", value:dari, max:wibHariIni() });
+    const inSampai = el("input", { type:"date", class:"field", style:"width:auto", value:sampai, max:wibHariIni() });
+    const setRentang = (a, b) => { dari = a; sampai = b; S.sosmedDari = a; S.sosmedSampai = b; };
+    const hariIni = wibHariIni();
+    const preset = !dari && !sampai ? "semua" : dari === hariIni && sampai === hariIni ? "hari" : sampai === hariIni && dari === geser(hariIni, -6) ? "7" : sampai === hariIni && dari === geser(hariIni, -29) ? "30" : "";
     const kata = cari.trim().toLowerCase();
     // jumlah konten per platform untuk brand dan periode yang dipilih (tombol platform)
-    const perPlat = {}; konten.forEach(r => { if ((!since || r.tanggal >= since) && (brandF === "semua" || r.brand === brandF)) perPlat[r.platform] = (perPlat[r.platform] || 0) + 1; });
+    const perPlat = {}; konten.forEach(r => { if (dalamRentang(r) && (brandF === "semua" || r.brand === brandF)) perPlat[r.platform] = (perPlat[r.platform] || 0) + 1; });
     const jmlSemua = Object.values(perPlat).reduce((a, b) => a + b, 0);
-    const rows = konten.filter(r => (!since || r.tanggal >= since) && (brandF === "semua" || r.brand === brandF) && (plat === "semua" || r.platform === plat)
+    const rows = konten.filter(r => dalamRentang(r) && (brandF === "semua" || r.brand === brandF) && (plat === "semua" || r.platform === plat)
       && (topikF === "semua" || (topikF === "-" ? !r.topik : r.topik === topikF))
       && (!kata || (r.kata_kunci || "").toLowerCase().includes(kata) || (r.caption || "").toLowerCase().includes(kata)));
     const semuaBrand = [...new Set(ring.map(r => r.brand).concat(konten.map(r => r.brand)))].sort();
@@ -1129,8 +1137,16 @@ async function viewSosmed() {
         el("div", el("h1", "Sosmed"), el("p", { class:"hint" }, "Data publik (follower, like, komentar, views yang tampil). Reach, save, share dan story views tidak tersedia. Diperbarui " + jam(diperbarui) + ".")),
         el("span", { class:"sticker" }, rows.length + " konten")),
       el("div", { class:"row" },
-        pilihan([{ v:7, label:"7 hari" }, { v:30, label:"30 hari" }, { v:0, label:"Semua" }], { get: () => hari, set: v => { hari = v; S.sosmedHari = v; }, onChange: draw }),
+        pilihan([{ v:"hari", label:"Hari ini" }, { v:"7", label:"7 hari" }, { v:"30", label:"30 hari" }, { v:"semua", label:"Semua" }], { get: () => preset, set: v => { if (v === "hari") setRentang(hariIni, hariIni); else if (v === "7") setRentang(geser(hariIni, -6), hariIni); else if (v === "30") setRentang(geser(hariIni, -29), hariIni); else setRentang("", ""); }, onChange: draw }),
         pilihan([{ v:"semua", label:"Semua platform (" + jmlSemua + ")" }, { v:"Instagram", label:"Instagram (" + (perPlat.Instagram || 0) + ")" }, { v:"TikTok", label:"TikTok (" + (perPlat.TikTok || 0) + ")" }, { v:"Threads", label:"Threads (" + (perPlat.Threads || 0) + ")" }], { get: () => plat, set: v => { plat = v; S.sosmedPlat = v; }, onChange: draw })),
+      el("div", { class:"row", style:"align-items:center;gap:8px;flex-wrap:wrap" },
+        el("label", { class:"hint" }, "Dari ", inDari), el("label", { class:"hint" }, "Sampai ", inSampai),
+        el("button", { type:"button", class:"btn", onclick: () => {
+          const a = inDari.value, b = inSampai.value;
+          if (!a || !b) return toast("Isi kedua tanggal dulu");
+          if (a > b) return toast("Tanggal awal tidak boleh setelah tanggal akhir");
+          setRentang(a, b); draw();
+        } }, "Terapkan rentang")),
       el("div", { class:"row", style:"align-items:center;gap:8px;flex-wrap:wrap" },
         el("select", { class:"field", style:"max-width:220px", "aria-label":"Pilih brand", onchange: e => { brandF = e.target.value; S.sosmedBrand = brandF; draw(); } },
           el("option", { value:"semua", selected: brandF === "semua" }, "Semua brand"),
