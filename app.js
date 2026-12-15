@@ -428,7 +428,7 @@ function tabs() {
   if (me.is_admin) t.push({ k:"tim", label:"Ringkasan tim", g:"Tim" }, { k:"rekap", label:"Rekap checklist", g:"Tim" });
   if (me.is_admin && me.peran !== "leader") t.push({ k:"absensi", label:"Absensi leader", g:"Tim" });
   if (me.is_admin) t.push({ k:"rekapkerja", label:"Rekap kerja", g:"Tim" });
-  t.push({ k:"telat", label:"Laporan telat", g: me.is_admin ? "Tim" : "Ruang tim" }, { k:"sosmed", label:"Sosmed", g: me.is_admin ? "Tim" : "Ruang tim" }, { k:"pendaftar", label:"Pendaftar aplikasi", g: me.is_admin ? "Tim" : "Ruang tim" });
+  t.push({ k:"telat", label:"Laporan telat", g: me.is_admin ? "Tim" : "Ruang tim" }, { k:"sosmed", label:"Sosmed", g: me.is_admin ? "Tim" : "Ruang tim" }, { k:"pendaftar", label:"Pendaftar aplikasi", g: me.is_admin ? "Tim" : "Ruang tim" }, { k:"kepatuhan", label:"Kepatuhan upload", g: me.is_admin ? "Tim" : "Ruang tim" });
   if (me.peran !== "leader") t.push({ k:"laporan", label:"Laporan harian", g:"Harian" });
   t.push({ k:"rapor", label:"Rapor mingguan", g:"Harian" });
   t.push({ k:"masukan", label:"Kritik & saran", g: me.is_admin ? "Tim" : "Harian" });
@@ -989,6 +989,49 @@ async function viewRekapKerja() {
       u.selesai.length ? el("div", { class:"stack", style:"gap:10px" }, u.selesai.map(kartuSelesai)) : el("p", { class:"empty" }, "Belum ada tugas yang selesai di periode ini."),
       el("h2", "Sedang & akan dikerjakan"),
       el("div", { class:"stack", style:"gap:10px" }, rows.filter(x => x.status !== "sudah").map(x => el("div", { class:"card" }, chipTugas(x), el("span", { class:"t" }, (x.status === "sedang" ? "▶️ " : "⏳ ") + x.judul), x.catatan ? el("span", { class:"m" }, x.catatan) : null))));
+  }
+  draw();
+  return box;
+}
+
+/* ================= KEPATUHAN UPLOAD ================= */
+// Jumlah konten tayang per brand per hari (dari sosmed_konten) + catatan story harian (sosmed_story_harian). Hanya membaca.
+async function viewKepatuhan() {
+  let hari = S.patuhHari || 7;
+  const box = el("div", { class:"stack" });
+  const wibHariIni = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  const geser = (t, n) => new Date(Date.parse(t) + n * 864e5).toISOString().slice(0, 10);
+  const dari = geser(wibHariIni(), -13);
+  const [konten, story, ring] = await Promise.all([
+    q(sb.from("sosmed_konten").select("brand,platform,tanggal").gte("tanggal", dari).limit(5000)),
+    q(sb.from("sosmed_story_harian").select("tanggal,brand,ada").gte("tanggal", dari)),
+    q(sb.from("sosmed_ringkasan").select("brand")),
+  ]);
+  if (!konten.length && !ring.length) return el("div", { class:"stack" }, el("h1", "Kepatuhan upload"), el("p", { class:"empty" }, "Belum ada data sosmed masuk."));
+  const brands = [...new Set(ring.map(r => r.brand).concat(konten.map(r => r.brand)))].sort();
+  const ini = wibHariIni();
+  function draw() {
+    const tgls = Array.from({ length: hari }, (_, i) => geser(ini, -(hari - 1) + i));
+    const cnt = {}; konten.forEach(r => { const k = r.brand + "|" + r.tanggal; (cnt[k] ||= {})[r.platform] = (cnt[k][r.platform] || 0) + 1; });
+    const total = (b, t) => Object.values(cnt[b + "|" + t] || {}).reduce((a, v) => a + v, 0);
+    const st = (b, t) => { const x = story.find(y => y.brand === b && y.tanggal === t); return x ? x.ada : null; };
+    const tanpaKonten = brands.filter(b => total(b, ini) === 0), tanpaStory = brands.filter(b => st(b, ini) === false);
+    const sel = (b, t) => {
+      const c = total(b, t), s2 = st(b, t), rinci = Object.entries(cnt[b + "|" + t] || {}).map(([p, v]) => p + " " + v).join(", ");
+      const jelek = c === 0 && t < ini; // hari ini belum selesai, jadi 0 hari ini tidak ditandai merah
+      return el("td", { title: rinci || "Tidak ada konten", style:"text-align:center;white-space:nowrap" + (jelek ? ";background:var(--pink);color:#fff;font-weight:800" : "") },
+        String(c), s2 == null ? "" : el("small", { title: s2 ? "Ada story" : "Tidak ada story" }, s2 ? " · S✓" : " · S✗"));
+    };
+    box.replaceChildren(
+      el("div", { class:"page-head" },
+        el("div", el("h1", "Kepatuhan upload"), el("p", { class:"hint" }, "Jumlah konten tayang per brand per hari (semua platform, tanggal WIB). Merah = tidak ada konten di hari yang sudah lewat. S✓ / S✗ = ada / tidak ada story Instagram saat data dikirim. Riwayat story baru ada sejak fitur ini aktif.")),
+        el("span", { class:"sticker" }, tanpaKonten.length + " tanpa konten hari ini")),
+      pilihan([{ v:7, label:"7 hari" }, { v:14, label:"14 hari" }], { get: () => hari, set: v => { hari = v; S.patuhHari = v; }, onChange: draw }),
+      tanpaKonten.length ? el("div", { class:"note bad" }, el("b", "Belum ada konten hari ini: "), tanpaKonten.join(", ") + ". (Data terbaru masuk saat OpenBot memperbarui; postingan siang/sore bisa belum terhitung.)") : el("div", { class:"note" }, "Semua brand sudah punya konten hari ini."),
+      tanpaStory.length ? el("div", { class:"note warn" }, el("b", "Tanpa story saat data dikirim: "), tanpaStory.join(", ") + ".") : null,
+      el("div", { class:"table-wrap" }, el("table", {},
+        el("thead", el("tr", el("th", "Brand"), tgls.map(t => el("th", { style:"text-align:center" }, fmtShort(t))))),
+        el("tbody", brands.map(b => el("tr", el("td", b), tgls.map(t => sel(b, t))))))));
   }
   draw();
   return box;
@@ -3760,6 +3803,6 @@ setInterval(cekVersi, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") cekVersi(); });
 
 /* ================= MULAI ================= */
-const VIEWS = { pendaftar: viewPendaftar, sosmed: viewSosmed, telat: viewLaporanTelat, rekapkerja: viewRekapKerja, strategi: viewStrategi, hook: viewHook, laporan: viewLaporan, rapor: viewRapor, catatan: viewCatatan, absensi: viewAbsensi, juara: viewJuara, ide: viewIde, modul: viewModul, link: viewTautan, struktur: viewStruktur, lainnya: viewLainnya, hari: viewHari, kerja: viewKerja, eksperimen: viewEksperimen, riset: viewRiset, masukan: viewMasukan, akun: viewAkun, tim: viewTim, rekap: viewRekap, atur: viewAtur };
+const VIEWS = { kepatuhan: viewKepatuhan, pendaftar: viewPendaftar, sosmed: viewSosmed, telat: viewLaporanTelat, rekapkerja: viewRekapKerja, strategi: viewStrategi, hook: viewHook, laporan: viewLaporan, rapor: viewRapor, catatan: viewCatatan, absensi: viewAbsensi, juara: viewJuara, ide: viewIde, modul: viewModul, link: viewTautan, struktur: viewStruktur, lainnya: viewLainnya, hari: viewHari, kerja: viewKerja, eksperimen: viewEksperimen, riset: viewRiset, masukan: viewMasukan, akun: viewAkun, tim: viewTim, rekap: viewRekap, atur: viewAtur };
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") { S.me = null; } });
 boot();
