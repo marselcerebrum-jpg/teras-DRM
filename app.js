@@ -1116,12 +1116,49 @@ async function viewPendaftar() {
   return box;
 }
 
+/* ================= RINGKASAN MUDAH DIBACA ================= */
+// Gabung baris telat jadi kalimat per orang: "JAGOTPA nomor 114: skrip dan file belum jadi (tayang 24 Des)".
+function perOrang(rows, siapa) {
+  const orang = new Map();
+  for (const r of rows) for (const nama of siapa(r)) {
+    const k = nama.toUpperCase();
+    if (!orang.has(k)) orang.set(k, { nama, konten: new Map() });
+    const o = orang.get(k);
+    if (nama !== k) o.nama = nama; // "Ayu" menang atas "AYU"
+    const id = r.aplikasi + "|" + r.no_konten;
+    if (!o.konten.has(id)) o.konten.set(id, { app: r.aplikasi, no: r.no_konten, tayang: r.tgl_upload, tahap: new Set() });
+    o.konten.get(id).tahap.add(r.tahap.toLowerCase());
+  }
+  return [...orang.values()].map(o => {
+    const gabung = new Map();
+    for (const c of o.konten.values()) {
+      const kunci = [c.app, c.tayang, [...c.tahap].sort().reverse().join(" dan ")].join("|");
+      gabung.set(kunci, [...(gabung.get(kunci) || []), c.no]);
+    }
+    return [o.nama, [...gabung].map(([kunci, no]) => { const [app, tayang, tahap] = kunci.split("|"); return app + " nomor " + no.sort((a, b) => a - b).join(", ") + ": " + tahap + " belum jadi (tayang " + fmtShort(tayang) + ")"; })];
+  });
+}
+// Kelompokkan brand menurut upload hari ini. Lengkap = ada konten Instagram, TikTok, Threads, dan Story IG.
+function statusUpload(brands, konten, story, hariIni) {
+  const hasil = { lengkap: [], sebagian: [], kosong: [] };
+  for (const b of brands) {
+    const ada = new Set(konten.filter(r => r.brand === b && r.tanggal === hariIni).map(r => r.platform));
+    if (story.some(s => s.brand === b && s.tanggal === hariIni && s.ada)) ada.add("Story");
+    const kurang = ["Instagram", "TikTok", "Threads", "Story"].filter(p => !ada.has(p));
+    if (!kurang.length) hasil.lengkap.push(b);
+    else if (!ada.size) hasil.kosong.push(b);
+    else hasil.sebagian.push(b + ": " + (ada.size === 1 ? "baru " + [...ada][0] : "kurang " + kurang.join(", ")));
+  }
+  return hasil;
+}
+
 /* ================= SOSMED ================= */
 // Diisi OpenBot (kirim_sosmed_spill.py) lewat fungsi simpan_sosmed; halaman ini hanya membaca (semua anggota, dijaga RLS).
 async function viewSosmed() {
-  const [konten, ring] = await Promise.all([
+  const [konten, ring, story] = await Promise.all([
     q(sb.from("sosmed_konten").select("*").order("tanggal", { ascending:false }).order("jam", { ascending:false }).limit(2000)),
     q(sb.from("sosmed_ringkasan").select("*")),
+    q(sb.from("sosmed_story_harian").select("tanggal,brand,ada").eq("tanggal", new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10))),
   ]);
   if (!konten.length) return el("div", { class:"stack" }, el("h1", "Sosmed"), el("p", { class:"empty" }, "Belum ada data masuk. Data diisi OpenBot setelah update sosmed."));
   const wibHariIni = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
@@ -1140,6 +1177,17 @@ async function viewSosmed() {
   (() => { const g = {}; konten.forEach(r => (g[r.brand + "|" + r.platform] ||= []).push(skor(r))); for (const [k, v] of Object.entries(g)) { if (v.length < 5) continue; v.sort((a, b) => a - b); med[k] = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2; } })();
   const naik = r => { const m = med[r.brand + "|" + r.platform]; return m > 0 && skor(r) >= 2 * m ? skor(r) / m : 0; };
   const urutan = { interaksi: (a, b) => skor(b) - skor(a), terbaru: (a, b) => (b.tanggal + (b.jam || "")).localeCompare(a.tanggal + (a.jam || "")), suka: (a, b) => n0(b.suka) - n0(a.suka), komentar: (a, b) => n0(b.komentar) - n0(a.komentar), views: (a, b) => n0(b.views) - n0(a.views) };
+  function kartuUpload(brands, hariIni) {
+    // Belum ada kiriman hari ini = data belum masuk, bukan berarti semua brand belum upload.
+    if (!diperbarui || new Date(Date.parse(diperbarui) + 7 * 3600e3).toISOString().slice(0, 10) !== hariIni) return el("p", { class:"empty" }, "Data hari ini belum masuk.");
+    const s = statusUpload(brands, konten, story, hariIni);
+    const kartu = (judul, baris) => baris.length ? el("div", { class:"card" }, el("span", { class:"t" }, judul + ": " + baris.length + " brand"), baris.map(b => el("span", { class:"m" }, b))) : null;
+    return el("div", { class:"stack", style:"gap:10px" },
+      el("h2", "Upload hari ini, per " + jam(diperbarui)),
+      kartu("Belum upload sama sekali", s.kosong),
+      kartu("Baru sebagian", s.sebagian),
+      kartu("Lengkap", s.lengkap));
+  }
   function draw() {
     const fokus = document.activeElement === cariIn;
     const dalamRentang = r => (!dari || r.tanggal >= dari) && (!sampai || r.tanggal <= sampai);
@@ -1179,6 +1227,8 @@ async function viewSosmed() {
       el("div", { class:"page-head" },
         el("div", el("h1", "Sosmed"), el("p", { class:"hint" }, "Data publik (follower, like, komentar, views yang tampil). Reach, save, share dan story views tidak tersedia. Diperbarui " + jam(diperbarui) + ".")),
         el("span", { class:"sticker" }, rows.length + " konten")),
+      kartuUpload(semuaBrand, hariIni),
+      el("h2", "Cari dan lihat konten"),
       el("div", { class:"row" },
         pilihan([{ v:"hari", label:"Hari ini" }, { v:"7", label:"7 hari" }, { v:"30", label:"30 hari" }, { v:"semua", label:"Semua" }], { get: () => preset, set: v => { if (v === "hari") setRentang(hariIni, hariIni); else if (v === "7") setRentang(geser(hariIni, -6), hariIni); else if (v === "30") setRentang(geser(hariIni, -29), hariIni); else setRentang("", ""); }, onChange: draw }),
         pilihan([{ v:"semua", label:"Semua platform (" + jmlSemua + ")" }, { v:"Instagram", label:"Instagram (" + (perPlat.Instagram || 0) + ")" }, { v:"TikTok", label:"TikTok (" + (perPlat.TikTok || 0) + ")" }, { v:"Threads", label:"Threads (" + (perPlat.Threads || 0) + ")" }], { get: () => plat, set: v => { plat = v; S.sosmedPlat = v; }, onChange: draw })),
@@ -1222,41 +1272,28 @@ async function viewLaporanTelat() {
   const pj = r => r.tahap === "Skrip" ? (pegang[r.aplikasi.trim().toUpperCase()] || []) : (r.pic ? [r.pic] : []);
   // OpenBot mengisi nama akun bila kolom EDITOR kosong: artinya editor belum ditunjuk, pekerjaan jatuh ke tim akun.
   const timAkun = r => r.tahap === "File" && !!r.pic && r.pic.trim().toUpperCase() === r.aplikasi.trim().toUpperCase();
-  const label = r => r.tahap === "Skrip" ? "Marketing" : timAkun(r) ? "Tim akun" : "Editor";
+  // Siapa yang harus mengerjakan: skrip → pemegang akun, file → editor.
+  const siapa = r => timAkun(r) || (r.tahap === "File" && !r.pic) ? ["Editor belum ditunjuk"] : pj(r).length ? pj(r) : ["Belum ada pemegang akun"];
   let tgl = S.telatTgl && tglList.includes(S.telatTgl) ? S.telatTgl : tglList[0];
-  let tahap = S.telatTahap || "semua";
   const box = el("div", { class:"stack" });
   async function draw() {
-    const semua = await q(sb.from("laporan_telat_konten").select("*").eq("tanggal_laporan", tgl).order("hari_telat", { ascending:false }).order("aplikasi"));
-    const sel = tahap === "semua" ? semua : semua.filter(r => r.tahap === tahap);
-    // Rencana upload sudah lewat = slot lama yang tidak bisa dikejar lagi; dipisah supaya tidak mengotori hitungan.
-    const rows = sel.filter(r => r.tgl_upload >= tgl), lewat = sel.filter(r => r.tgl_upload < tgl);
-    const telat = rows.filter(r => r.hari_telat > 0), hariIni = rows.filter(r => r.hari_telat === 0), tanpaPic = rows.filter(r => !pj(r).length);
-    const perPic = Object.entries(rows.reduce((o, r) => { (pj(r).length ? pj(r).map(n => label(r) + " · " + n) : ["Tanpa penanggung jawab"]).forEach(k => o[k] = (o[k] || 0) + 1); return o; }, {})).sort((a, b) => b[1] - a[1]);
-    const kartu = r => el("div", { class:"card" },
-      el("div", { class:"row", style:"gap:6px;flex-wrap:wrap" },
-        el("span", { class:"chip" + (r.hari_telat > 0 ? " attn" : "") }, r.hari_telat > 0 ? r.hari_telat + " hari telat" : "Jatuh tempo hari ini"),
-        el("span", { class:"chip" }, r.tahap), el("span", { class:"chip" }, r.format)),
-      el("span", { class:"t" }, r.aplikasi + " #" + r.no_konten),
-      el("span", { class:"m" }, (r.tahap === "Skrip" ? "Marketing (penanggung jawab skrip): " : timAkun(r) ? "Tim akun (editor belum ditunjuk): " : "Editor: ") + (pj(r).join(", ") || "belum ada")),
-      el("span", { class:"m" }, "Batas " + fmtShort(r.batas_siap) + " · rencana upload " + fmtShort(r.tgl_upload)),
-      r.status ? el("span", { class:"m" }, "Status: " + r.status) : null);
+    const semua = await q(sb.from("laporan_telat_konten").select("*").eq("tanggal_laporan", tgl).order("tgl_upload").order("aplikasi"));
+    // Rencana upload sudah lewat = slot lama yang tidak bisa dikejar lagi; dipisah supaya tidak mengotori daftar.
+    const lewat = semua.filter(r => r.tgl_upload < tgl);
+    const kini = semua.filter(r => r.tgl_upload === tgl), nanti = semua.filter(r => r.tgl_upload > tgl);
+    const daftar = rows => perOrang(rows, siapa).map(([nama, baris]) => el("div", { class:"card" }, el("span", { class:"t" }, nama), baris.map(b => el("span", { class:"m" }, b))));
     box.replaceChildren(
       el("div", { class:"page-head" },
-        el("div", el("h1", "Laporan telat konten"), el("p", { class:"hint" }, "Skrip batas H-3, file siap batas H-1 (pukul 17.00) dari tanggal upload rencana. Yang rencana upload-nya sudah lewat dipisah di bagian bawah. QC dan upload belum bisa dinilai otomatis.")),
-        el("span", { class:"sticker" }, telat.length + " telat")),
-      el("div", { class:"row" },
-        pilihan(tglList.map(d => ({ v:d, label:fmtShort(d) })), { get: () => tgl, set: v => { tgl = v; S.telatTgl = v; }, onChange: draw }),
-        pilihan([{ v:"semua", label:"Semua" }, { v:"Skrip", label:"Skrip" }, { v:"File", label:"File" }], { get: () => tahap, set: v => { tahap = v; S.telatTahap = v; }, onChange: draw })),
-      el("div", { class:"row", style:"gap:6px;flex-wrap:wrap" }, perPic.map(([n, c]) => el("span", { class:"chip" + (n === "Tanpa penanggung jawab" ? " attn" : "") }, n + " · " + c))),
-      el("p", { class:"hint" }, "Skrip ditagih ke marketing pemegang akun (dari Struktur tim); akun dengan beberapa pemegang dihitung untuk tiap pemegang. File ditagih ke editor (nama dari OpenBot)."),
-      rows.some(r => r.tahap === "File" && (!r.pic || timAkun(r))) ? el("div", { class:"note bad" }, el("b", "Belum ada editor: "), rows.filter(r => r.tahap === "File" && (!r.pic || timAkun(r))).length + " item File belum punya nama editor di sheet (belum ditunjuk, atau blok Single Post/YouTube yang tidak punya kolom editor). Pekerjaannya jatuh ke tim akun; tagih ke koordinator editor.") : null,
-      tanpaPic.some(r => r.tahap === "Skrip") ? el("div", { class:"note bad" }, el("b", "Akun tanpa pemegang: "), tanpaPic.filter(r => r.tahap === "Skrip").length + " item Skrip dari akun yang belum punya pemegang marketing di Struktur tim (" + [...new Set(tanpaPic.filter(r => r.tahap === "Skrip").map(r => r.aplikasi))].join(", ") + ").") : null,
-      hariIni.length ? el("p", { class:"hint" }, hariIni.length + " item jatuh tempo hari ini (belum telat).") : null,
-      rows.length ? el("div", { class:"stack", style:"gap:10px" }, rows.map(kartu)) : el("p", { class:"empty" }, "Tidak ada item yang perlu dikejar untuk filter ini."),
-      lewat.length ? el("details", { class:"stack", style:"gap:10px" },
-        el("summary", { class:"hint" }, lewat.length + " item sudah lewat rencana upload (slot lama, tidak dihitung telat)"),
-        el("div", { class:"stack", style:"gap:10px;margin-top:10px" }, lewat.map(kartu))) : null);
+        el("div", el("h1", "Laporan telat konten"), el("p", { class:"hint" }, "Skrip harus jadi 3 hari sebelum tayang, file 1 hari sebelum tayang (pukul 17.00).")),
+        el("span", { class:"sticker" }, (kini.length + nanti.length) + " telat/jatuh tempo")),
+      pilihan(tglList.map(d => ({ v:d, label:fmtShort(d) })), { get: () => tgl, set: v => { tgl = v; S.telatTgl = v; }, onChange: draw }),
+      el("h2", "Tayang " + fmtShort(tgl) + ": harus selesai hari itu"),
+      kini.length ? el("div", { class:"stack", style:"gap:10px" }, daftar(kini)) : el("p", { class:"empty" }, "Tidak ada yang perlu dikejar."),
+      nanti.length ? el("h2", "Menyusul: sudah lewat batas, belum tayang") : null,
+      nanti.length ? el("div", { class:"stack", style:"gap:10px" }, daftar(nanti)) : null,
+      lewat.length ? el("details",
+        el("summary", { class:"hint" }, lewat.length + " pekerjaan lama (tanggal tayang sudah lewat)"),
+        el("div", { class:"stack", style:"gap:10px;margin-top:10px" }, daftar(lewat))) : null);
   }
   await draw();
   return box;
