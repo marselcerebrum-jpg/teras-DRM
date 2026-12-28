@@ -11,13 +11,21 @@ function pesanUntuk(t) {
     const pct = t.info.split(":")[1];
     return { title: `Checklist kamu baru ${pct}% 📋`, body: "Masih sempat diberesin. Yang memang nggak ada kerjaannya, tandai 'Tidak ada' ya.", url: "/#/hari" };
   }
-  if (t.info === "rapor") return { title: "Rapor mingguanmu udah jadi 📊", body: "Intip pencapaianmu minggu ini. Spoiler: kamu lebih keren dari yang kamu kira.", url: "/#/rapor" };
+  if (t.info === "checkin2") return { title: `${nama}, belum check-in nih ⏰`, body: "Sudah jam 10. Isi sekarang, cuma 2 menit. Ada kendala? Tulis di situ juga.", url: "/#/hari" };
+  if (t.info.startsWith("belum:")) {
+    const daftar = t.info.slice(6);
+    return { title: `${daftar.split(", ").length} orang belum check-in`, body: daftar, url: "/#/hari" };
+  }
+  if (t.info === "rapor")return { title: "Rapor mingguanmu udah jadi 📊", body: "Intip pencapaianmu minggu ini. Spoiler: kamu lebih keren dari yang kamu kira.", url: "/#/rapor" };
   return null;
 }
 
 module.exports = async (req, res) => {
-  if (req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) return res.status(401).json({ error: "Tidak diizinkan" });
-  const waktu = req.query.waktu === "sore" ? "sore" : "pagi";
+  // pagi2 dipicu pg_cron Supabase dengan token pengingat; token itu diperiksa oleh target_pengingat
+  const waktu = ["sore", "pagi2"].includes(req.query.waktu) ? req.query.waktu : "pagi";
+  const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
+  if (waktu === "pagi2" ? !bearer : bearer !== process.env.CRON_SECRET) return res.status(401).json({ error: "Tidak diizinkan" });
+  const token = waktu === "pagi2" ? bearer : process.env.PENGINGAT_TOKEN;
   const hasil = { waktu, terkirim: 0, gagal: 0 };
   try {
     await rpc("perlu_setup", {}); // menjaga database tetap aktif
@@ -25,7 +33,7 @@ module.exports = async (req, res) => {
     const hariJkt = new Date(Date.now() + 7 * 3600 * 1000).getUTCDay();
     if (waktu === "sore" && hariJkt === 5) jenis.push("rapor");
     for (const j of jenis) {
-      const target = await rpc("target_pengingat", { p_token: process.env.PENGINGAT_TOKEN, p_jenis: j });
+      const target = await rpc("target_pengingat", { p_token: token, p_jenis: j });
       for (const t of target || []) {
         const pesan = pesanUntuk(t);
         if (!pesan) continue;
