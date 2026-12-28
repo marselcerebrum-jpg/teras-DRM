@@ -27,6 +27,17 @@ const PANDUAN = {
 const PLATFORM = ["TikTok","Instagram","Web","YouTube","Threads"];
 const FORMAT = ["Video pendek","Carousel","Single post","Story","Live"];
 const ENERGI = ["Lelah sekali","Kurang","Biasa","Baik","Semangat"];
+// Tampil setelah check-in kalau mood 1 atau 2
+const AFIRMASI = [
+  "Capek itu wajar. Kamu tetap hadir hari ini, dan itu sudah berarti.",
+  "Nggak perlu sempurna hari ini. Pilih satu hal paling penting, selesaikan itu dulu.",
+  "Pelan bukan berarti gagal. Jalan sedikit tetap jalan.",
+  "Kerjamu kelihatan, termasuk di hari yang berat.",
+  "Boleh minta bantuan. Itu bukan tanda kamu lemah.",
+  "Istirahat sebentar, minum air, lalu mulai lagi dari yang paling ringan.",
+  "Hari yang berat tidak menghapus hal baik yang sudah kamu kerjakan.",
+  "Kamu lebih dari angka dan target hari ini. Jaga dirimu juga."
+];
 // Kata-kata hari ini: semua orang melihat kalimat yang sama di hari yang sama, berganti setiap hari.
 const MOTIVASI = [
  "Algoritma boleh labil, kamu jangan. Gas posting!",
@@ -577,6 +588,7 @@ function checkinCard(ci, t, evaluasi) {
       box.replaceChildren(
         el("div", { class:"row between" }, el("h2", "Check-in pagi"), el("span", { class:"chip calm" }, "Terkirim")),
         el("div", { class:"note" }, ci.ringkasan),
+        ci.energi <= 2 ? el("div", { class:"note" }, el("b", "💛 Buat kamu hari ini: "), AFIRMASI[Number(t.slice(-2)) % AFIRMASI.length]) : null,
         el("div", { class:"mini" }, baris("Mood", ci.energi + "/5 · " + ENERGI[ci.energi-1]), baris("Goals", ci.fokus),
           baris("Kendala", tampilKendala(ci.hambatan)), baris("🔒 Pelajaran", catatan)),
         el("div", el("button", { class:"btn ghost sm", onclick: () => {
