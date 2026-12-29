@@ -450,7 +450,7 @@ function tabs() {
   t.push({ k:"strategi", label:"Strategi", g:"Belajar bareng" });
   t.push({ k:"modul", label:"Modul belajar", g:"Belajar bareng" });
   t.push({ k:"link", label:"Link kerja", g:"Ruang tim" }, { k:"struktur", label:"Struktur tim", g:"Ruang tim" });
-  if (me.is_admin) t.push({ k:"atur", label:"Atur tim", g:"Pengaturan" });
+  if (me.is_admin) t.push({ k:"atur", label:"Atur tim", g:"Pengaturan" }, { k:"apikey", label:"API Markaz", g:"Pengaturan" });
   t.push({ k:"akun", label:"Akun", g:"Pengaturan" });
   return t;
 }
@@ -1168,6 +1168,38 @@ async function viewPendaftar() {
   }
   await draw();
   return box;
+}
+
+/* ================= API KEY MARKAZ (admin) ================= */
+// Key dikirim ke /api/markaz (dicoba lalu disimpan terenkripsi). Tidak pernah bisa dibaca balik dari sini.
+const APLIKASI_MARKAZ = { semua:"Semua aplikasi", cerebrum:"Cerebrum", jadiasn:"JadiASN", jadibumn:"JadiBUMN", jadipolisi:"JadiPolisi", jadiprajurit:"JadiPrajurit",
+  jadibeasiswa:"JadiBeasiswa", jadiojk:"JadiOJK", jadisekdin:"JadiSekdin", jagotpa:"JagoTPA", toeflacademy:"TOEFL Academy", jadipcpm:"JadiPCPM", jadippg:"JadiPPG",
+  jadipppk:"JadiPPPK", jagoukp:"JagoUKP", psikoteskerja:"Psikotes Kerja" };
+async function viewKunciMarkaz() {
+  const riwayat = await q(sb.from("kunci_markaz").select("slug,diubah"));
+  const pilih = el("select", { class:"field", style:"max-width:260px", "aria-label":"Key untuk aplikasi" }, Object.entries(APLIKASI_MARKAZ).map(([v, n]) => el("option", { value:v }, n)));
+  const isi = el("input", { type:"password", class:"field", autocomplete:"off", "aria-label":"API key baru", placeholder:"Tempel API key baru di sini" });
+  const pesan = el("p", { class:"err", role:"alert" });
+  const btn = el("button", { type:"submit", class:"btn" }, "Coba dan simpan");
+  return el("div", { class:"stack" },
+    el("div", el("h1", "API Markaz"), el("p", { class:"hint" }, "Ganti API key untuk tab Downloader. Key dicoba dulu ke Markaz; kalau ditolak, key lama tetap dipakai. Key tersimpan terenkripsi dan tidak bisa ditampilkan lagi.")),
+    el("form", { class:"panel pad stack", onsubmit: async e => {
+      e.preventDefault();
+      if (!isi.value.trim()) return pesan.textContent = "Isi API key dulu.";
+      btn.disabled = true; pesan.textContent = "";
+      try {
+        const { data: { session } } = await sb.auth.getSession();
+        const r = await fetch("/api/markaz", { method:"POST", headers:{ Authorization:"Bearer " + session.access_token, "Content-Type":"application/json" }, body: JSON.stringify({ slug: pilih.value, key: isi.value }) });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || "Gagal menyimpan");
+        isi.value = ""; toast("API key tersimpan"); route();
+      } catch (er) { pesan.textContent = er.message; btn.disabled = false; }
+    } },
+      el("label", { class:"lbl" }, "Untuk aplikasi", pilih),
+      el("p", { class:"hint" }, "\"Semua aplikasi\" juga menghapus key khusus per aplikasi yang pernah disimpan."),
+      el("label", { class:"lbl" }, "API key baru", isi),
+      el("div", btn), pesan),
+    el("p", { class:"hint" }, riwayat.length ? "Tersimpan: " + riwayat.map(x => (APLIKASI_MARKAZ[x.slug] || x.slug) + " (" + fmtShort(x.diubah.slice(0, 10)) + ")").join(", ") : "Belum ada key dari halaman ini; yang dipakai key bawaan di Vercel."));
 }
 
 /* ================= RINGKASAN MUDAH DIBACA ================= */
@@ -3894,6 +3926,6 @@ setInterval(cekVersi, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") cekVersi(); });
 
 /* ================= MULAI ================= */
-const VIEWS = { kepatuhan: viewKepatuhan, pendaftar: viewPendaftar, sosmed: viewSosmed, telat: viewLaporanTelat, rekapkerja: viewRekapKerja, strategi: viewStrategi, hook: viewHook, laporan: viewLaporan, rapor: viewRapor, catatan: viewCatatan, absensi: viewAbsensi, juara: viewJuara, ide: viewIde, modul: viewModul, link: viewTautan, struktur: viewStruktur, lainnya: viewLainnya, hari: viewHari, kerja: viewKerja, eksperimen: viewEksperimen, riset: viewRiset, masukan: viewMasukan, akun: viewAkun, tim: viewTim, rekap: viewRekap, atur: viewAtur };
+const VIEWS = { apikey: viewKunciMarkaz, kepatuhan: viewKepatuhan, pendaftar: viewPendaftar, sosmed: viewSosmed, telat: viewLaporanTelat, rekapkerja: viewRekapKerja, strategi: viewStrategi, hook: viewHook, laporan: viewLaporan, rapor: viewRapor, catatan: viewCatatan, absensi: viewAbsensi, juara: viewJuara, ide: viewIde, modul: viewModul, link: viewTautan, struktur: viewStruktur, lainnya: viewLainnya, hari: viewHari, kerja: viewKerja, eksperimen: viewEksperimen, riset: viewRiset, masukan: viewMasukan, akun: viewAkun, tim: viewTim, rekap: viewRekap, atur: viewAtur };
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") { S.me = null; } });
 boot();
