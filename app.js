@@ -439,7 +439,7 @@ function tabs() {
   if (me.is_admin) t.push({ k:"tim", label:"Ringkasan tim", g:"Tim" }, { k:"rekap", label:"Rekap checklist", g:"Tim" });
   if (me.is_admin && me.peran !== "leader") t.push({ k:"absensi", label:"Absensi leader", g:"Tim" });
   if (me.is_admin) t.push({ k:"rekapkerja", label:"Rekap kerja", g:"Tim" });
-  t.push({ k:"telat", label:"Laporan telat", g: me.is_admin ? "Tim" : "Ruang tim" }, { k:"sosmed", label:"Sosmed", g: me.is_admin ? "Tim" : "Ruang tim" }, { k:"pendaftar", label:"Pendaftar aplikasi", g: me.is_admin ? "Tim" : "Ruang tim" }, { k:"kepatuhan", label:"Kepatuhan upload", g: me.is_admin ? "Tim" : "Ruang tim" });
+  t.push({ k:"telat", label:"Laporan telat", g: me.is_admin ? "Tim" : "Ruang tim" }, { k:"sosmed", label:"Sosmed", g: me.is_admin ? "Tim" : "Ruang tim" }, { k:"pendaftar", label:"Downloader", g: me.is_admin ? "Tim" : "Ruang tim" }, { k:"kepatuhan", label:"Kepatuhan upload", g: me.is_admin ? "Tim" : "Ruang tim" });
   if (me.peran !== "leader") t.push({ k:"laporan", label:"Laporan harian", g:"Harian" });
   t.push({ k:"rapor", label:"Rapor mingguan", g:"Harian" });
   t.push({ k:"masukan", label:"Kritik & saran", g: me.is_admin ? "Tim" : "Harian" });
@@ -1102,7 +1102,7 @@ async function viewPendaftar() {
   const box = el("div", { class:"stack" });
   const n = v => v == null ? "–" : Math.round(v).toLocaleString("id-ID");
   async function draw() {
-    box.replaceChildren(el("h1", "Pendaftar aplikasi"), el("p", { class:"hint" }, "Memuat dari Markaz…"));
+    box.replaceChildren(el("h1", "Downloader"), el("p", { class:"hint" }, "Memuat dari Markaz…"));
     let d;
     try {
       const { data: { session } } = await sb.auth.getSession();
@@ -1115,7 +1115,7 @@ async function viewPendaftar() {
       }
       d = cache[kunci];
     } catch (e) {
-      box.replaceChildren(el("h1", "Pendaftar aplikasi"), el("div", { class:"note bad" }, "Tidak bisa memuat data Markaz: " + e.message));
+      box.replaceChildren(el("h1", "Downloader"), el("div", { class:"note bad" }, "Tidak bisa memuat data Markaz: " + e.message));
       return;
     }
     const hariIni = d.sampai, kemarin = new Date(Date.parse(d.sampai) - 864e5).toISOString().slice(0, 10);
@@ -1140,7 +1140,7 @@ async function viewPendaftar() {
     const inSampai = el("input", { type:"date", class:"field", style:"width:auto", value:sampai, max:wibHariIni() });
     box.replaceChildren(
       el("div", { class:"page-head" },
-        el("div", el("h1", "Pendaftar aplikasi"), el("p", { class:"hint" }, "Jumlah akun peserta baru per hari dari Markaz (bukan jumlah instal aplikasi). Angka hari ini belum final sampai lewat 23.59 WIB.")),
+        el("div", el("h1", "Downloader"), el("p", { class:"hint" }, "Jumlah akun peserta baru per hari dari Markaz (bukan jumlah instal aplikasi). Angka hari ini belum final sampai lewat 23.59 WIB.")),
         el("span", { class:"sticker" }, n(jumlah) + " dalam " + tgls.length + " hari")),
       el("div", { class:"row" },
         el("select", { class:"field", style:"max-width:220px", "aria-label":"Pilih aplikasi", onchange: e => { apl = e.target.value; S.daftarApl = apl; draw(); } },
