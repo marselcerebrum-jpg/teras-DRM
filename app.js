@@ -514,6 +514,47 @@ async function hitungBelumDibaca() {
 }
 
 /* ================= HARI INI ================= */
+const NAMA_SHEET = { ANGELI: "ANGEL" }; // nama di sheet yang beda dengan nama akun Spill
+// Pekerjaan konten milik satu orang: skrip dari akun yang dipegang, file dari nama editor (atau akun bila editor belum ditunjuk).
+function telatku(rows, nama, akun) {
+  const saya = nama.toUpperCase(), pegang = new Set(akun.map(a => a.trim().toUpperCase()));
+  return rows.filter(r => {
+    const app = r.aplikasi.trim().toUpperCase(), pic = (r.pic || "").trim().toUpperCase();
+    if (r.tahap === "Skrip" || !pic || pic === app) return pegang.has(app);
+    return (NAMA_SHEET[pic] || pic) === saya;
+  });
+}
+async function kartuKerjaan(me, akun, t) {
+  const tgl = (await q(sb.from("laporan_telat_konten").select("tanggal_laporan").order("tanggal_laporan", { ascending:false }).limit(1)))[0]?.tanggal_laporan;
+  const [telat, ring, konten, story, baru] = await Promise.all([
+    tgl ? q(sb.from("laporan_telat_konten").select("*").eq("tanggal_laporan", tgl)) : [],
+    q(sb.from("sosmed_ringkasan").select("brand")),
+    q(sb.from("sosmed_konten").select("brand,platform,tanggal").eq("tanggal", t)),
+    q(sb.from("sosmed_story_harian").select("tanggal,brand,ada").eq("tanggal", t)),
+    q(sb.from("sosmed_konten").select("diperbarui").order("diperbarui", { ascending:false }).limit(1))]);
+  const punya = telatku(telat, me.nama, akun);
+  const pegang = new Set(akun.map(a => a.trim().toUpperCase()));
+  const brands = [...new Set(ring.map(r => r.brand))].filter(b => pegang.has(b.toUpperCase())).sort();
+  if (!punya.length && !brands.length) return null;
+  const diperbarui = baru[0]?.diperbarui;
+  const masuk = diperbarui && new Date(Date.parse(diperbarui) + 7 * 3600e3).toISOString().slice(0, 10) === t;
+  const up = masuk ? statusUpload(brands, konten, story, t) : null;
+  const blok = (judul, baris) => baris.length ? el("div", { class:"card" }, el("span", { class:"t" }, judul), baris.map(b => el("span", { class:"m" }, b))) : null;
+  const baris = rows => perOrang(rows, () => [me.nama]).flatMap(x => x[1]);
+  const lewat = baris(punya.filter(r => r.tgl_upload > t)), kini = baris(punya.filter(r => r.tgl_upload === t));
+  const lama = new Set(punya.filter(r => r.tgl_upload < t).map(r => r.aplikasi + "|" + r.no_konten)).size;
+  const belum = up ? [...up.kosong.map(b => b + ": belum upload sama sekali"), ...up.sebagian] : [];
+  return el("section", { class:"panel pad stack", style:"gap:10px" },
+    el("h2", "Kerjaanmu hari ini"),
+    blok("Sudah lewat batas, belum tayang", lewat),
+    blok("Tayang hari ini, belum jadi", kini),
+    blok("Belum upload hari ini", belum),
+    lama ? el("a", { href:"#/telat", class:"hint" }, lama + " konten lama belum jadi (tanggal tayangnya sudah lewat). Lihat Laporan telat →") : null,
+    !punya.length && up && !belum.length ? el("p", "Aman, tidak ada yang tertunda. 🎉") : null,
+    brands.length && !up ? el("p", { class:"hint" }, "Data upload hari ini belum masuk.") : null,
+    el("p", { class:"hint" }, [tgl ? "Laporan telat per " + fmtShort(tgl) : "", up ? "data upload per " + jam(diperbarui) : ""].filter(Boolean).join(" · ")));
+}
+
 async function viewHari() {
   if (S.me.peran === "leader") return viewHariLeader();
   const me = S.me, t = today(), wk = isWeekend(t);
@@ -531,6 +572,7 @@ async function viewHari() {
     el("div", { class:"page-head" },
       el("div", el("h1", `Halo, ${me.nama}!`), el("p", { class:"hint" }, fmt(t) + (wk ? " · akhir pekan" : ""))),
       el("span", { class:"sticker" }, wk ? "Akhir pekan" : ci ? "Sudah check-in" : "Belum check-in")),
+    wk ? null : await kartuKerjaan(me, akunku.map(x => x.akun), t).catch(() => null),
     el("div", { class:"mot-mini" }, el("small", "Kata-kata hari ini"), el("p", motivasiHariIni())),
     kartuNotif({ ringkas:true }),
     me.peran === "sms" ? await kartuAkunku(akunku.map(x => x.akun)).catch(() => null) : null,
