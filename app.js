@@ -2362,11 +2362,11 @@ async function viewHariLeader() {
   const me = S.me, t = today(), wk = isWeekend(t);
   const awalMinggu = rentangPeriode("minggu").awal, kodeW = kodeMinggu(t), kodeM = "M" + t.slice(0, 7);
   const h3 = addDays(t, -3);
-  const [abs, energi, dcSaya, cis, dcs, pesanHariIni, ideBaru, masukanBaru, satuSatu, peg, kpiH3, perW, perM, cat1on1] = await Promise.all([
+  const [abs, energi, dcSaya, cis, dcs, pesanHariIni, ideBaru, masukanBaru, satuSatu, peg, kpiH3, perW, perM, cat1on1, waHariIni] = await Promise.all([
     q(sb.from("absensi").select("*").eq("member_id", me.id).eq("tanggal", t).maybeSingle()),
     q(sb.from("energi_pribadi").select("*").eq("member_id", me.id).gte("tanggal", addDays(t, -6)).order("tanggal")),
     q(sb.from("daily_checklists").select("*").eq("member_id", me.id).eq("tanggal", t).maybeSingle()),
-    q(sb.from("checkins").select("member_id,energi,hambatan,bantuan").eq("tanggal", t)),
+    q(sb.from("checkins").select("member_id,energi,hambatan,bantuan,updated_at").eq("tanggal", t)),
     q(sb.from("daily_checklists").select("member_id,cuti").eq("tanggal", t)),
     q(sb.from("messages").select("member_id,jenis").eq("author_id", me.id).gte("created_at", parseKey(t).toISOString())),
     jumlahBaris(sb.from("ide").select("id", { count:"exact", head:true }).eq("status", "baru")),
@@ -2376,12 +2376,14 @@ async function viewHariLeader() {
     q(sb.from("kpi_harian").select("akun").eq("metrik", "jangkauan").eq("tanggal", h3).gt("real", 0)),
     q(sb.from("checklist_periode").select("*").eq("member_id", me.id).eq("periode", kodeW).maybeSingle()),
     q(sb.from("checklist_periode").select("*").eq("member_id", me.id).eq("periode", kodeM).maybeSingle()),
-    q(sb.from("catatan_1on1").select("member_id,tanggal,tindak_lanjut,tenggat,selesai").gte("tanggal", addDays(t, -90))).catch(() => [])]);
+    q(sb.from("catatan_1on1").select("member_id,tanggal,tindak_lanjut,tenggat,selesai").gte("tanggal", addDays(t, -90))).catch(() => []),
+    q(sb.from("checklist_periode").select("items").eq("member_id", me.id).eq("periode", "WA" + t).maybeSingle())]);
   const orang = team();
   const jatuhTempo = cat1on1.filter(c => c.tindak_lanjut && !c.selesai && c.tenggat && c.tenggat <= t);
   const cuti = new Set(dcs.filter(d => d.cuti).map(d => d.member_id));
   const sudahCI = new Set(cis.map(c => c.member_id));
-  const disapa = new Set(pesanHariIni.map(p => p.member_id));
+  const dibalasWA = { ...(waHariIni?.items || {}) };
+  const disapa = new Set([...pesanHariIni.map(p => p.member_id), ...Object.keys(dibalasWA)]);
   const perluPerhatian = cis.filter(c => c.energi <= 2 || (!tanpaKendala(c.hambatan) && c.hambatan !== "Energi sedang turun") || c.bantuan);
   const perhatianDisapa = perluPerhatian.filter(c => disapa.has(c.member_id)).length;
   const belumCI = orang.filter(m => !sudahCI.has(m.id) && !cuti.has(m.id));
@@ -2425,6 +2427,30 @@ async function viewHariLeader() {
       el("p", { class:"hint" }, "Opsional dan hanya kamu yang bisa melihatnya. Leader juga boleh capek."),
       pilihan(ENERGI.map((l, i) => ({ v: i + 1, label: [el("b", String(i + 1)), el("small", l)] })), { get: () => hariIni, set: async v => {
         try { await q(sb.from("energi_pribadi").upsert({ member_id: me.id, tanggal: t, energi: v })); toast("Tersimpan"); route(); } catch (e) { toast("Gagal: " + e.message); } }, cls:"opts energy" }));
+  }
+  // Dibalas lewat WA; Spill hanya mencatat tombolnya diketuk
+  function kartuKendala() {
+    const daftar = perluPerhatian.map(c => ({ c, m: orang.find(m => m.id === c.member_id) })).filter(x => x.m);
+    const belum = daftar.filter(x => !disapa.has(x.m.id)).length;
+    return el("section", { class:"panel pad stack", style:"gap:10px" },
+      el("div", { class:"row between" }, el("h2", "Kendala hari ini"),
+        daftar.length ? el("span", { class:"chip " + (belum ? "attn" : "calm") }, belum ? belum + " belum dibalas" : "Semua sudah dibalas") : null),
+      daftar.length ? daftar.map(({ c, m }) => {
+        const kendala = tanpaKendala(c.hambatan) ? "" : [c.hambatan, c.bantuan].filter(Boolean).join(". ");
+        const pesan = `Hai ${m.nama}, ` + (kendala ? `aku baca kendalamu di Spill: "${kendala}"` : "aku lihat mood kamu lagi kurang hari ini. Ada yang bisa aku bantu?");
+        // Tanpa nomor di Struktur tim, WA minta pilih kontak sendiri
+        const nomor = (m.kontak || "").replace(/\D/g, "").replace(/^0/, "62");
+        return el("div", { class:"stack", style:"gap:6px" },
+          el("div", el("b", m.nama), el("span", { class:"hint" }, ` · mood ${c.energi}/5 · check-in ${jamDari(c.updated_at)}`)),
+          kendala ? el("div", kendala) : null,
+          el("div", el("a", { class:"btn ghost sm", target:"_blank", rel:"noopener",
+            href:`https://wa.me/${/^628\d{7,12}$/.test(nomor) ? nomor : ""}?text=${encodeURIComponent(pesan)}`,
+            onclick: async () => {
+              dibalasWA[m.id] = new Date().toISOString();
+              try { await q(sb.from("checklist_periode").upsert({ member_id: me.id, periode: "WA" + t, items: dibalasWA, updated_at: new Date().toISOString() })); route(); }
+              catch (e) { toast("Gagal mencatat: " + e.message); }
+            } }, disapa.has(m.id) ? "Sudah dibalas ✓" : "Balas via WA")));
+      }) : el("p", { class:"hint" }, "Tidak ada kendala atau mood rendah dari check-in hari ini."));
   }
   function baris(label, selesai, info, aksi) {
     return el("div", { class:"item" + (selesai ? " selesai" : "") },
@@ -2491,6 +2517,7 @@ async function viewHariLeader() {
       el("span", { class:"sticker" }, abs?.masuk ? "Sudah absen" : "Belum absen")),
     el("div", { class:"mot-mini" }, el("small", "Kata-kata hari ini"), el("p", motivasiHariIni())),
     kartuNotif({ ringkas:true }),
+    wk ? null : kartuKendala(),
     kartuAbsen(),
     kartuEnergi(),
     wk ? el("div", { class:"note" }, "Akhir pekan: tidak ada tugas harian leader. Selamat istirahat!") : kartuHarian(),
