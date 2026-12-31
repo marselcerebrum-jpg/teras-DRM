@@ -524,18 +524,39 @@ function telatku(rows, nama, akun) {
     return (NAMA_SHEET[pic] || pic) === saya;
   });
 }
+// Tabungan skrip per akun. Sisa hari dihitung dari aman_sampai, jadi tetap benar walau data belum diperbarui.
+const MIN_TABUNGAN = 3;
+const sisaHari = (r, t) => Math.max(0, Math.round((parseKey(r.aman_sampai) - parseKey(t)) / 864e5));
+function barisTabungan(r, t, ket) {
+  const n = sisaHari(r, t), tgl = k => fmt(k, { day:"numeric", month:"short" });
+  const sebab = n >= MIN_TABUNGAN ? "" : !r.terjadwal ? "Belum ada jadwal konten ke depan di sheet."
+    : r.kurang.length ? "Skrip belum siap: " + r.kurang.map(k => `nomor ${k.no} (tayang ${tgl(k.tgl)})`).join(", ")
+    : "Jadwal di sheet baru sampai " + tgl(r.aman_sampai) + ".";
+  return el("div", el("div", { class:"row between" }, el("span", el("b", r.aplikasi), ket ? el("span", { class:"hint" }, " · " + ket) : null),
+      el("span", { class:"chip " + (n >= MIN_TABUNGAN ? "calm" : "attn") }, "aman " + n + " hari")),
+    sebab ? el("p", { class:"hint" }, sebab) : null);
+}
+function kartuTabungan(rows, t, daftar, ket) {
+  return el("div", { class:"card stack", style:"gap:8px" },
+    el("span", { class:"t" }, "Tabungan skrip (minimal " + MIN_TABUNGAN + " hari)"),
+    daftar.length ? daftar.map(r => barisTabungan(r, t, ket?.(r))) : el("p", { class:"hint" }, "Semua akun aman."),
+    el("p", { class:"hint" }, "Dari kolom INFO SKRIP di sheet, per " + jam(rows[0].diperbarui) + "."));
+}
+const ambilTabungan = () => q(sb.from("tabungan_skrip").select("*").order("hari")).catch(() => []);
 async function kartuKerjaan(me, akun, t) {
   const tgl = (await q(sb.from("laporan_telat_konten").select("tanggal_laporan").order("tanggal_laporan", { ascending:false }).limit(1)))[0]?.tanggal_laporan;
-  const [telat, ring, konten, story, baru] = await Promise.all([
+  const [telat, ring, konten, story, baru, stok] = await Promise.all([
     tgl ? q(sb.from("laporan_telat_konten").select("*").eq("tanggal_laporan", tgl)) : [],
     q(sb.from("sosmed_ringkasan").select("brand")),
     q(sb.from("sosmed_konten").select("brand,platform,tanggal").eq("tanggal", t)),
     q(sb.from("sosmed_story_harian").select("tanggal,brand,ada").eq("tanggal", t)),
-    q(sb.from("sosmed_konten").select("diperbarui").order("diperbarui", { ascending:false }).limit(1))]);
+    q(sb.from("sosmed_konten").select("diperbarui").order("diperbarui", { ascending:false }).limit(1)),
+    ambilTabungan()]);
   const punya = telatku(telat, me.nama, akun);
   const pegang = new Set(akun.map(a => a.trim().toUpperCase()));
   const brands = [...new Set(ring.map(r => r.brand))].filter(b => pegang.has(b.toUpperCase())).sort();
-  if (!punya.length && !brands.length) return null;
+  const stokku = stok.filter(r => pegang.has(r.aplikasi));
+  if (!punya.length && !brands.length && !stokku.length) return null;
   const diperbarui = baru[0]?.diperbarui;
   const masuk = diperbarui && new Date(Date.parse(diperbarui) + 7 * 3600e3).toISOString().slice(0, 10) === t;
   const up = masuk ? statusUpload(brands, konten, story, t) : null;
@@ -546,6 +567,7 @@ async function kartuKerjaan(me, akun, t) {
   const belum = up ? [...up.kosong.map(b => b + ": belum upload sama sekali"), ...up.sebagian] : [];
   return el("section", { class:"panel pad stack", style:"gap:10px" },
     el("h2", "Kerjaanmu hari ini"),
+    stokku.length ? kartuTabungan(stok, t, stokku) : null,
     blok("Sudah lewat batas, belum tayang", lewat),
     blok("Tayang hari ini, belum jadi", kini),
     blok("Belum upload hari ini", belum),
@@ -2362,7 +2384,7 @@ async function viewHariLeader() {
   const me = S.me, t = today(), wk = isWeekend(t);
   const awalMinggu = rentangPeriode("minggu").awal, kodeW = kodeMinggu(t), kodeM = "M" + t.slice(0, 7);
   const h3 = addDays(t, -3);
-  const [abs, energi, dcSaya, cis, dcs, pesanHariIni, ideBaru, masukanBaru, satuSatu, peg, kpiH3, perW, perM, cat1on1, waHariIni] = await Promise.all([
+  const [abs, energi, dcSaya, cis, dcs, pesanHariIni, ideBaru, masukanBaru, satuSatu, peg, kpiH3, perW, perM, cat1on1, waHariIni, stok] = await Promise.all([
     q(sb.from("absensi").select("*").eq("member_id", me.id).eq("tanggal", t).maybeSingle()),
     q(sb.from("energi_pribadi").select("*").eq("member_id", me.id).gte("tanggal", addDays(t, -6)).order("tanggal")),
     q(sb.from("daily_checklists").select("*").eq("member_id", me.id).eq("tanggal", t).maybeSingle()),
@@ -2377,7 +2399,8 @@ async function viewHariLeader() {
     q(sb.from("checklist_periode").select("*").eq("member_id", me.id).eq("periode", kodeW).maybeSingle()),
     q(sb.from("checklist_periode").select("*").eq("member_id", me.id).eq("periode", kodeM).maybeSingle()),
     q(sb.from("catatan_1on1").select("member_id,tanggal,tindak_lanjut,tenggat,selesai").gte("tanggal", addDays(t, -90))).catch(() => []),
-    q(sb.from("checklist_periode").select("items").eq("member_id", me.id).eq("periode", "WA" + t).maybeSingle())]);
+    q(sb.from("checklist_periode").select("items").eq("member_id", me.id).eq("periode", "WA" + t).maybeSingle()),
+    ambilTabungan()]);
   const orang = team();
   const jatuhTempo = cat1on1.filter(c => c.tindak_lanjut && !c.selesai && c.tenggat && c.tenggat <= t);
   const cuti = new Set(dcs.filter(d => d.cuti).map(d => d.member_id));
@@ -2518,6 +2541,7 @@ async function viewHariLeader() {
     el("div", { class:"mot-mini" }, el("small", "Kata-kata hari ini"), el("p", motivasiHariIni())),
     kartuNotif({ ringkas:true }),
     wk ? null : kartuKendala(),
+    stok.length ? kartuTabungan(stok, t, stok.filter(r => sisaHari(r, t) < MIN_TABUNGAN), r => peg.filter(p => p.akun.trim().toUpperCase() === r.aplikasi).map(p => namaOf(p.member_id)).join(", ")) : null,
     kartuAbsen(),
     kartuEnergi(),
     wk ? el("div", { class:"note" }, "Akhir pekan: tidak ada tugas harian leader. Selamat istirahat!") : kartuHarian(),
